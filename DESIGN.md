@@ -1097,3 +1097,13 @@ now rests on the convention text and on the heading the model reads,
 "Open (needs the user)". The `need` action became `reopen`. A stored
 register, or a model, that still says `needs-you` or `need` is read as
 the new word.
+
+**Band first** (2026-12-01). The pane used to open by itself whenever a
+thread was open, and took a large share of the terminal for what is
+usually two or three lines. Now the band above the prompt is the
+standing view: a summary line, then up to five open threads, one row
+each and cut to the band's width, with the rest counted. The pane opens
+only on `/ot`, asking the dock for a width that fits its longest row
+(32 to 64 columns). A mod can request a pane's width, and its height
+when inline, but not which side it docks on or whether it docks at all;
+a width the person dragged wins over the request.

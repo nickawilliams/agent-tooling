@@ -10,11 +10,13 @@ import {
   byState,
   citedHandles,
   detail,
+  fitted,
   emptyRegistry,
   handle,
   listing,
   liveCount,
   normalized,
+  paneRow,
   registerForModel,
   sessionOf,
 } from './lib'
@@ -42,10 +44,27 @@ const isRegistry = (value: unknown): value is Registry =>
   Array.isArray((value as Registry).threads) &&
   typeof (value as Registry).next === 'number'
 
-// The pane is a convenience: a surface that can't place it, or a host with
-// no panes at all, must not fail the hook that asked.
-const showPane = ($: Dollar): void => {
-  void $.ui.open({ id: PANE, title: 'Open Threads' }).catch(() => undefined)
+const BAND_THREADS = 5
+const PANE_MIN_COLUMNS = 32
+const PANE_MAX_COLUMNS = 64
+
+// The pane opens only when asked for, with `/ot`: the band above the prompt
+// is the standing view. It asks for a width that fits its longest row, which
+// the dock grants within its own bounds unless the person has sized it.
+// A surface that can't place it, or a host with no panes at all, must not
+// fail the hook that asked.
+const showPane = ($: Dollar, registry: Registry): void => {
+  const longest = registry.threads
+    .filter(thread => thread.state !== 'closed')
+    .reduce((most, thread) => Math.max(most, paneRow(thread).length), 0)
+  const columns = Math.min(
+    PANE_MAX_COLUMNS,
+    Math.max(PANE_MIN_COLUMNS, longest),
+  )
+
+  void $.ui
+    .open({ id: PANE, title: 'Open Threads', columns })
+    .catch(() => undefined)
 }
 
 // Session ids whose missing register has already been looked for in the
@@ -103,11 +122,6 @@ const load = async ($: Dollar): Promise<Registry> => {
 
   if (carried !== undefined) {
     await $.store.set(storeKey(sessionId), carried)
-  }
-
-  // A register that arrives with open threads brings its pane with it.
-  if (liveCount(registry) > 0) {
-    showPane($)
   }
 
   return registry
@@ -281,10 +295,6 @@ export const register: Register = on => {
       applied.touched.forEach(n => touched.add(n))
     }
 
-    if (liveCount(applied.registry) > 0) {
-      showPane($)
-    }
-
     return {
       result: [
         ...applied.lines,
@@ -333,7 +343,7 @@ export const register: Register = on => {
       }
     }
 
-    showPane($)
+    showPane($, registry)
 
     return {
       text: listing(registry, now, args === 'all'),
@@ -359,8 +369,7 @@ export const register: Register = on => {
             <Text bold>{title}</Text>
             {threads.map(thread => (
               <Text dimColor={title !== 'Open'}>
-                {handle(thread.n)} {thread.text}
-                {thread.reason === undefined ? '' : ` [${thread.reason}]`}
+                {paneRow(thread)}
               </Text>
             ))}
           </Box>
@@ -377,9 +386,10 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Text } = $.ui.resolve(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const open = byState(registry, 'open')
     const parts = [
-      [byState(registry, 'open').length, 'open'],
+      [open.length, 'open'],
       [byState(registry, 'waiting').length, 'waiting'],
       [byState(registry, 'parked').length, 'parked'],
     ] as const
@@ -388,6 +398,21 @@ export const register: Register = on => {
       .map(([count, label]) => `${count} ${label}`)
       .join(' · ')
 
-    return <Text dimColor>Open Threads: {summary} · /ot</Text>
+    // One row per open thread under the summary, cut to the band's width so
+    // each stays a single row; the rest are counted, and `/ot` shows them.
+    const room = Math.max(0, Math.min(BAND_THREADS, e.props.maxRows - 2))
+    const listed = open.slice(0, room)
+    const more = open.length - listed.length
+
+    return (
+      <Box flexDirection="column">
+        <Text dimColor>
+          Open Threads: {summary} · /ot{more > 0 ? ` (${more} more open)` : ''}
+        </Text>
+        {listed.map(thread => (
+          <Text>{fitted(paneRow(thread), e.props.bodyColumns)}</Text>
+        ))}
+      </Box>
+    )
   })
 }

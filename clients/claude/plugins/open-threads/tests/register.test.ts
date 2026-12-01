@@ -5,6 +5,7 @@ import {
   block,
   citedHandles,
   emptyRegistry,
+  fitted,
   normalized,
 } from '../hooks/lib'
 
@@ -247,7 +248,7 @@ test('the pane and the band draw the register on every surface', async ($, on) =
         hasSurvey: false,
         isCollapsed: false,
         isWorking: false,
-        maxRows: 3,
+        maxRows: 8,
         bodyColumns: 80,
         scroll: { offset: 0, bodyRows: 3 },
         view: {},
@@ -257,6 +258,11 @@ test('the pane and the band draw the register on every surface', async ($, on) =
     expect((await band.find({ type: 'Text', text: /Open Threads/ }))?.text).toBe(
       'Open Threads: 1 open · 1 waiting · /ot',
     )
+    // The band lists each open thread on a row of its own, cut to its width.
+    expect((await band.find({ type: 'Text', text: /^OT1/ }))?.text).toBe(
+      'OT1 Merge now or wait?',
+    )
+    expect(await band.find({ type: 'Text', text: /^OT2/ })).toBeUndefined()
     await band.unmount()
   }
 })
@@ -334,4 +340,9 @@ test('a register stored under the old state name reads as open', () => {
 
   expect(reopened.lines).toEqual(['Reopened OT1.'])
   expect(reopened.registry.threads[0]?.state).toBe('open')
+})
+
+test('a band row is cut to the width it has', () => {
+  expect(fitted('OT7 short', 20)).toBe('OT7 short')
+  expect(fitted('OT7 a long thread text', 10)).toBe('OT7 a lon…')
 })

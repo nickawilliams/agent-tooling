@@ -348,3 +348,11 @@ export const normalized = (registry: Registry): Registry => ({
     state: asState(thread.state) ?? 'open',
   })),
 })
+
+/** A thread as one row of the pane or the band. */
+export const paneRow = (thread: Thread): string =>
+  `${handle(thread.n)} ${thread.text}${thread.reason === undefined ? '' : ` [${thread.reason}]`}`
+
+/** A text cut to a width, its end marked when anything was left out. */
+export const fitted = (text: string, columns: number): string =>
+  text.length <= columns ? text : `${text.slice(0, Math.max(1, columns - 1))}…`
