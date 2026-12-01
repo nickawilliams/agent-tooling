@@ -1035,7 +1035,7 @@ register itself, which lived only in the last rendered block:
   the store is one file capped at 4 MiB.
 - The model changes it through `mcp__open-threads__threads`, a batch of
   ops: `open`, `update`, `close` (reason required), `park`, `wait`
-  (reason required), `need`, and `import`. The tool assigns numbers, so
+  (reason required), `reopen`, and `import`. The tool assigns numbers, so
   reuse can't happen. It is answered at `tool.call`, ahead of the
   permission check: a prompt per change would defeat it.
 - `prompt.submit` attaches the register to every prompt, which is what
@@ -1084,3 +1084,16 @@ so a fork and its origin can diverge. The lookup runs once per session
 id, and a register that arrives with open threads opens its pane. The
 tool also takes `list`, which changes nothing and reads the register
 back.
+
+**State names** (2026-12-01). The default state is `open`, renamed from
+`needs-you` the day it shipped: it was the only two-word state, and
+`open` reads as the opposite of `closed` with `waiting` and `parked`
+between the two. "Open Threads" stays the feature's name and covers
+every thread not yet closed. Rejected on the way: `pending` (too close
+to `waiting`), `yours` (about the person rather than the thread),
+`active` (implies it was already picked up), and `unaddressed`. What
+`needs-you` did for the model, making it ask whose move a thread is,
+now rests on the convention text and on the heading the model reads,
+"Open (needs the user)". The `need` action became `reopen`. A stored
+register, or a model, that still says `needs-you` or `need` is read as
+the new word.

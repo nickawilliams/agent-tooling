@@ -20,8 +20,7 @@ export type Applied = {
   touched: number[]
 }
 
-const OPEN_STATES: readonly ThreadState[] = ['needs-you', 'waiting', 'parked']
-const STATES: readonly ThreadState[] = [...OPEN_STATES, 'closed']
+const STATES: readonly ThreadState[] = ['open', 'waiting', 'parked', 'closed']
 
 export const handle = (n: number): string => `OT${n}`
 
@@ -47,8 +46,10 @@ export const asNumber = (value: unknown): number | undefined => {
   return Number.isInteger(n) && n > 0 ? n : undefined
 }
 
-const asState = (value: unknown): ThreadState | undefined =>
-  STATES.find(state => state === value)
+// `needs-you` was the name of `open` until 2026-12-01: registers stored
+// before then, and a model that remembers the old word, still say it.
+export const asState = (value: unknown): ThreadState | undefined =>
+  value === 'needs-you' ? 'open' : STATES.find(state => state === value)
 
 const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' ')
 
@@ -107,7 +108,7 @@ export const applyOps = (
         continue
       }
 
-      const state = asState(op.state) ?? 'needs-you'
+      const state = asState(op.state) ?? 'open'
 
       if (state === 'closed') {
         lines.push('open: a thread cannot be opened closed.')
@@ -144,7 +145,7 @@ export const applyOps = (
         continue
       }
 
-      const state = asState(op.state) ?? 'needs-you'
+      const state = asState(op.state) ?? 'open'
       threads.push({
         n,
         text: oneLine(text),
@@ -205,9 +206,9 @@ export const applyOps = (
 
       move(thread, 'waiting', 'wait', reason)
       lines.push(`${handle(thread.n)} is waiting.`)
-    } else if (op.action === 'need') {
-      move(thread, 'needs-you', 'need', reason)
-      lines.push(`${handle(thread.n)} needs the user.`)
+    } else if (op.action === 'reopen' || op.action === 'need') {
+      move(thread, 'open', 'reopen', reason)
+      lines.push(`Reopened ${handle(thread.n)}.`)
     } else {
       lines.push(`Unknown action: ${String(op.action)}.`)
     }
@@ -225,7 +226,8 @@ export const byState = (registry: Registry, state: ThreadState): Thread[] =>
     .filter(thread => thread.state === state)
     .sort((a, b) => a.n - b.n)
 
-export const openCount = (registry: Registry): number =>
+/** Threads not yet closed, whatever their state. */
+export const liveCount = (registry: Registry): number =>
   registry.threads.filter(thread => thread.state !== 'closed').length
 
 const days = (from: number, now: number): string => {
@@ -243,7 +245,7 @@ const row = (thread: Thread, now: number): string => {
 /** The register as the model reads it beside each prompt. */
 export const registerForModel = (registry: Registry, now: number): string => {
   const sections = [
-    ['Needs the user', byState(registry, 'needs-you')],
+    ['Open (needs the user)', byState(registry, 'open')],
     ['Waiting on someone else', byState(registry, 'waiting')],
     ['Parked', byState(registry, 'parked')],
   ] as const
@@ -257,7 +259,7 @@ export const registerForModel = (registry: Registry, now: number): string => {
   return [
     '<open-threads-register>',
     'The Open Threads register for this session, from the open-threads tool. It is the record: trust it over any earlier reply or summary.',
-    body.length > 0 ? body.join('\n\n') : 'No open threads.',
+    body.length > 0 ? body.join('\n\n') : 'No threads open, waiting, or parked.',
     closed.length > 0 ? `Closed: ${closed.join(', ')}.` : '',
     `Next handle: ${handle(registry.next)}.`,
     `Register of session ${registry.sessionId}.`,
@@ -301,7 +303,7 @@ export const block = (registry: Registry, handles: readonly number[]): string =>
     .map(thread =>
       thread.state === 'closed'
         ? `- \`${handle(thread.n)}\` — Closed: ${thread.reason ?? 'resolved'}`
-        : thread.state === 'needs-you'
+        : thread.state === 'open'
           ? `- \`${handle(thread.n)}\` — ${thread.text}`
           : `- \`${handle(thread.n)}\` — ${thread.state === 'waiting' ? 'Waiting' : 'Parked'}: ${thread.text}`,
     )
@@ -316,7 +318,7 @@ export const listing = (
   withClosed: boolean,
 ): string => {
   const sections = [
-    ['Needs you', byState(registry, 'needs-you')],
+    ['Open', byState(registry, 'open')],
     ['Waiting', byState(registry, 'waiting')],
     ['Parked', byState(registry, 'parked')],
     ...(withClosed ? ([['Closed', byState(registry, 'closed')]] as const) : []),
@@ -334,3 +336,15 @@ export const listing = (
       ? `No open threads. ${closed} closed: /ot all`
       : 'No open threads.'
 }
+
+/**
+ * A register as stored, brought to the shape this version reads: a state
+ * name that has since changed is mapped to its new one.
+ */
+export const normalized = (registry: Registry): Registry => ({
+  ...registry,
+  threads: registry.threads.map(thread => ({
+    ...thread,
+    state: asState(thread.state) ?? 'open',
+  })),
+})

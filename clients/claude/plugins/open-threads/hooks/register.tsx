@@ -13,7 +13,8 @@ import {
   emptyRegistry,
   handle,
   listing,
-  openCount,
+  liveCount,
+  normalized,
   registerForModel,
   sessionOf,
 } from './lib'
@@ -25,10 +26,10 @@ const PANE = 'open-threads'
 const COMMAND = 'ot'
 const KEEP_DAYS = 90
 
-// Change the tag when a thread's fields change: it declines what an earlier
+// Change the tag when a thread's fields or state names change: it declines what an earlier
 // version left in the session's state, which outlives a reload.
 const held = atom({ plugin: 'open-threads', key: 'registry' } as const, null, {
-  shape: 'registry-1',
+  shape: 'registry-2',
 })
 
 type Dollar = EngineInterface
@@ -72,7 +73,7 @@ const inherited = async (
     .at(-1)
   const stored = from === undefined ? undefined : await $.store.get(storeKey(from))
 
-  return isRegistry(stored) ? { ...stored, sessionId } : undefined
+  return isRegistry(stored) ? { ...normalized(stored), sessionId } : undefined
 }
 
 /**
@@ -90,7 +91,10 @@ const load = async ($: Dollar): Promise<Registry> => {
   }
 
   const stored = await $.store.get(storeKey(sessionId))
-  const own = isRegistry(stored) && stored.threads.length > 0 ? stored : undefined
+  const own =
+    isRegistry(stored) && stored.threads.length > 0
+      ? normalized(stored)
+      : undefined
   searched.add(sessionId)
   const carried = own === undefined ? await inherited($, sessionId) : undefined
   const registry =
@@ -102,7 +106,7 @@ const load = async ($: Dollar): Promise<Registry> => {
   }
 
   // A register that arrives with open threads brings its pane with it.
-  if (openCount(registry) > 0) {
+  if (liveCount(registry) > 0) {
     showPane($)
   }
 
@@ -148,12 +152,12 @@ const inputSchema = {
               'close',
               'park',
               'wait',
-              'need',
+              'reopen',
               'import',
               'list',
             ],
             description:
-              'open: a new thread, the tool assigns its handle. update: reword the same ask, or add context. close: resolved or dropped, with a reason. park: the user deferred it. wait: it depends on someone else, the reason says who or what. need: back to needing the user. import: bring in a thread that already has a handle from before the register existed. list: change nothing and read the register back.',
+              'open: a new thread, the tool assigns its handle. update: reword the same ask, or add context. close: resolved or dropped, with a reason. park: the user deferred it. wait: it depends on someone else, the reason says who or what. reopen: back to open, from any other state. import: bring in a thread that already has a handle from before the register existed. list: change nothing and read the register back.',
           },
           handle: {
             type: ['integer', 'string'],
@@ -177,9 +181,9 @@ const inputSchema = {
           },
           state: {
             type: 'string',
-            enum: ['needs-you', 'waiting', 'parked', 'closed'],
+            enum: ['open', 'waiting', 'parked', 'closed'],
             description:
-              'For open and import only; default needs-you. closed is for import alone.',
+              'For open and import only; default open. closed is for import alone.',
           },
         },
       },
@@ -197,7 +201,7 @@ export const register: Register = on => {
     await $.tool.register({
       name: 'threads',
       description:
-        'Change the Open Threads register: open, update, close, park, wait, need, or import threads. The register assigns each OT handle and is the only record of them. Batch a turn’s changes into one call.',
+        'Change the Open Threads register: open, update, close, park, wait, reopen, or import threads. The register assigns each OT handle and is the only record of them. Batch a turn’s changes into one call.',
       inputSchema,
       isDeferred: false,
     })
@@ -277,7 +281,7 @@ export const register: Register = on => {
       applied.touched.forEach(n => touched.add(n))
     }
 
-    if (openCount(applied.registry) > 0) {
+    if (liveCount(applied.registry) > 0) {
       showPane($)
     }
 
@@ -341,7 +345,7 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     const registry = await read($, held)
     const groups = [
-      ['Needs you', registry === null ? [] : byState(registry, 'needs-you')],
+      ['Open', registry === null ? [] : byState(registry, 'open')],
       ['Waiting', registry === null ? [] : byState(registry, 'waiting')],
       ['Parked', registry === null ? [] : byState(registry, 'parked')],
     ] as const
@@ -354,7 +358,7 @@ export const register: Register = on => {
           <Box flexDirection="column" marginBottom={1}>
             <Text bold>{title}</Text>
             {threads.map(thread => (
-              <Text dimColor={title !== 'Needs you'}>
+              <Text dimColor={title !== 'Open'}>
                 {handle(thread.n)} {thread.text}
                 {thread.reason === undefined ? '' : ` [${thread.reason}]`}
               </Text>
@@ -369,13 +373,13 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const registry = await read($, held)
 
-    if (registry === null || openCount(registry) === 0 || e.props.hasSurvey) {
+    if (registry === null || liveCount(registry) === 0 || e.props.hasSurvey) {
       return next(e)
     }
 
     const { Text } = $.ui.resolve(e)
     const parts = [
-      [byState(registry, 'needs-you').length, 'need you'],
+      [byState(registry, 'open').length, 'open'],
       [byState(registry, 'waiting').length, 'waiting'],
       [byState(registry, 'parked').length, 'parked'],
     ] as const

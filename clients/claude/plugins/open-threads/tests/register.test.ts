@@ -1,6 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { applyOps, block, citedHandles, emptyRegistry } from '../hooks/lib'
+import {
+  applyOps,
+  block,
+  citedHandles,
+  emptyRegistry,
+  normalized,
+} from '../hooks/lib'
 
 const TOOL = 'mcp__open-threads__threads'
 
@@ -36,7 +42,7 @@ test('handles are never reused after a close (adb4:7391)', () => {
   expect(again.registry.threads.map(thread => thread.state)).toEqual([
     'closed',
     'closed',
-    'needs-you',
+    'open',
   ])
 })
 
@@ -49,7 +55,7 @@ test('a close needs a reason, and keeps its record (adb4:4640)', () => {
   const refused = applyOps(opened.registry, [{ action: 'close', handle: 1 }], 2)
 
   expect(refused.lines).toEqual(['OT1: close needs a reason.'])
-  expect(refused.registry.threads[0]?.state).toBe('needs-you')
+  expect(refused.registry.threads[0]?.state).toBe('open')
 
   const closed = applyOps(
     opened.registry,
@@ -66,7 +72,7 @@ test('a close needs a reason, and keeps its record (adb4:4640)', () => {
   )
 })
 
-test('waiting and parked threads leave the needs-you set (adb4:3827)', () => {
+test('waiting and parked threads leave the open set (adb4:3827)', () => {
   const opened = applyOps(
     emptyRegistry('s', 0),
     [
@@ -150,7 +156,7 @@ test('the tool numbers threads and the register rides each prompt', async ($, on
     ops: [{ action: 'open', text: 'Merge now or wait for the retest?' }],
   })
 
-  expect(String(first.result)).toContain('Opened OT1 (needs-you).')
+  expect(String(first.result)).toContain('Opened OT1 (open).')
 
   await $.tool.call({
     tool: TOOL,
@@ -190,7 +196,7 @@ test('a resumed session finds its register in the store', async ($, on) => {
     ops: [{ action: 'open', text: 'A second thread.' }],
   })
 
-  expect(String(opened.result)).toContain('Opened OT2 (needs-you).')
+  expect(String(opened.result)).toContain('Opened OT2 (open).')
 })
 
 test('the pane and the band draw the register on every surface', async ($, on) => {
@@ -249,7 +255,7 @@ test('the pane and the band draw the register on every surface', async ($, on) =
     })
 
     expect((await band.find({ type: 'Text', text: /Open Threads/ }))?.text).toBe(
-      'Open Threads: 1 need you · 1 waiting · /ot',
+      'Open Threads: 1 open · 1 waiting · /ot',
     )
     await band.unmount()
   }
@@ -299,4 +305,33 @@ test('a conversation continued under a new id keeps its register', async ($, on)
   expect(String(listed.result)).toContain('Closed: OT2.')
   expect(String(listed.result)).toContain('Next handle: OT3.')
   expect(String(listed.result)).toContain('Register of session session-new.')
+})
+
+test('a register stored under the old state name reads as open', () => {
+  // `needs-you` was renamed `open` on 2026-12-01.
+  const stored = {
+    ...emptyRegistry('s', 0),
+    next: 2,
+    threads: [
+      {
+        n: 1,
+        text: 'From before the rename.',
+        state: 'needs-you',
+        openedAt: 0,
+        updatedAt: 0,
+        history: [],
+      },
+    ],
+  } as unknown as Parameters<typeof normalized>[0]
+
+  expect(normalized(stored).threads[0]?.state).toBe('open')
+
+  const reopened = applyOps(
+    applyOps(normalized(stored), [{ action: 'park', handle: 1 }], 1).registry,
+    [{ action: 'reopen', handle: 1 }],
+    2,
+  )
+
+  expect(reopened.lines).toEqual(['Reopened OT1.'])
+  expect(reopened.registry.threads[0]?.state).toBe('open')
 })

@@ -1,5 +1,9 @@
-/** Where a thread stands. Only `needs-you` threads are asked of the user. */
-export type ThreadState = 'needs-you' | 'waiting' | 'parked' | 'closed'
+/**
+ * Where a thread stands. `open` is the default: nobody has dealt with it yet,
+ * and it is the user's to pick up. `waiting` and `parked` sit between open
+ * and closed.
+ */
+export type ThreadState = 'open' | 'waiting' | 'parked' | 'closed'
 
 /** One change to a thread, kept so a closed handle can still be explained. */
 export type ThreadEvent = { at: number; action: string; note?: string }

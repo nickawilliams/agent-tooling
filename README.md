@@ -117,7 +117,7 @@ session start and any problem that has disabled it. Needs `jq` and
 Threads register outside the conversation, in a store keyed by session,
 so handles survive compaction and a resume. The model changes the
 register through one tool, which assigns each `OT{n}` handle; a thread
-is `needs-you`, `waiting`, `parked`, or `closed`. The register rides
+is `open`, `waiting`, `parked`, or `closed`. The register rides
 beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
 closed; the full register is in a pane and a one-line band above the
