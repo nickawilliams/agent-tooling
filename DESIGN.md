@@ -990,7 +990,7 @@ Reference facts, tested 2026-11-04 on Claude Code 2.1.308:
 
 ### `open-threads` plugin
 
-*Built 2026-12-01; not yet cut over.* The Open Threads convention, moved
+*Done 2026-12-01.* The Open Threads convention, moved
 out of `common/instructions/AGENTS.md` into a plugin that owns the
 register. It is the repo's first mod: a TypeScript hooks module rather
 than command hooks, because the design needs a tool the model calls, a
@@ -1056,13 +1056,17 @@ resume, and the pane and band on all four surfaces), and a headless run
 with `--plugin-dir` across two resumes, in which the model opened a
 thread, closed it on an `OT1:` reply, and explained the closed handle.
 
+**Cutover** (2026-12-01). The plugin was installed in both config dirs
+and the "Open Threads" section removed from
+`common/instructions/AGENTS.md` in one commit, so two specs that
+disagree (full restatement against delta-only) are never both the
+standing instructions. Both config dirs link that one file. A session
+already running keeps the prose in its context until it compacts or
+restarts, and gets the plugin on `/reload-plugins`; `import` carries its
+handles over.
+
 **Not yet.**
 
-- *Cutover.* Installing the plugin while the prose stands would put two
-  specs in force that disagree (full restatement against delta-only).
-  So the install in each config dir and the removal of the "Open
-  Threads" section from `common/instructions/AGENTS.md` happen together.
-  Both config dirs link that one file.
 - The pane and band have been drawn only under the test kit, not in a
   live terminal.
 - `/ot prune`, a guided review of long-lived threads, which past

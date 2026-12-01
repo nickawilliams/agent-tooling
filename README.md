@@ -122,12 +122,11 @@ beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
 closed; the full register is in a pane and a one-line band above the
 prompt. `/ot` lists it, `/ot <n>` shows one thread with its history, and
-`/ot all` includes closed ones. It is in the marketplace but **not
-installed yet**: the same convention still stands as prose in
-`common/instructions/AGENTS.md`, and the two are swapped in one step
-(see DESIGN.md). Until then, try it with
-`claude --plugin-dir clients/claude/plugins/open-threads`. Check it with
-`claude plugin validate` and `claude plugin test` on its folder.
+`/ot all` includes closed ones. It replaced the "Open Threads" section of
+the global instructions on 2026-12-01, so the plugin's
+`hooks/convention.ts` is the one copy of the convention. A session that
+was already running picks it up on `/reload-plugins`. Check the plugin
+with `claude plugin validate` and `claude plugin test` on its folder.
 
 ## Install
 
@@ -149,6 +148,7 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
 
    ```bash
    claude plugin install auto-title@nickawilliams
+   claude plugin install open-threads@nickawilliams
    claude plugin install pr@nickawilliams
    claude plugin install relay@nickawilliams
    claude plugin install work@nickawilliams
