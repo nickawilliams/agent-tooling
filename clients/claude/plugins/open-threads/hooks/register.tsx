@@ -15,6 +15,7 @@ import {
   listing,
   openCount,
   registerForModel,
+  sessionOf,
 } from './lib'
 import type { Op } from './lib'
 
@@ -40,6 +41,40 @@ const isRegistry = (value: unknown): value is Registry =>
   Array.isArray((value as Registry).threads) &&
   typeof (value as Registry).next === 'number'
 
+// The pane is a convenience: a surface that can't place it, or a host with
+// no panes at all, must not fail the hook that asked.
+const showPane = ($: Dollar): void => {
+  void $.ui.open({ id: PANE, title: 'Open Threads' }).catch(() => undefined)
+}
+
+// Session ids whose missing register has already been looked for in the
+// conversation, so an empty session scans its messages once, not per prompt.
+const searched = new Set<string>()
+
+/**
+ * The register a continued conversation brought with it. Leaving a session
+ * and coming back, or forking one, carries the conversation on under a new
+ * session id, and the tool results in it still name the session they were
+ * written in: the last of them is the register this one continues.
+ */
+const inherited = async (
+  $: Dollar,
+  sessionId: string,
+): Promise<Registry | undefined> => {
+  // Best effort: a host that can't read the conversation back leaves the
+  // session with an empty register, which `import` can still fill.
+  const messages = await $.session.messages().catch(() => [])
+  const from = messages
+    .flatMap(message => message.toolUses)
+    .filter(use => use.tool === TOOL)
+    .map(use => sessionOf(use.text ?? ''))
+    .filter(id => id !== undefined && id !== sessionId)
+    .at(-1)
+  const stored = from === undefined ? undefined : await $.store.get(storeKey(from))
+
+  return isRegistry(stored) ? { ...stored, sessionId } : undefined
+}
+
 /**
  * The register of the session now running. The state holds it between hooks;
  * the store holds it between runs, so a resumed session finds its handles.
@@ -48,16 +83,28 @@ const isRegistry = (value: unknown): value is Registry =>
 const load = async ($: Dollar): Promise<Registry> => {
   const sessionId = await $.session.id()
   const inState = await read($, held)
+  const isCurrent = inState !== null && inState.sessionId === sessionId
 
-  if (inState !== null && inState.sessionId === sessionId) {
+  if (isCurrent && (inState.threads.length > 0 || searched.has(sessionId))) {
     return inState
   }
 
   const stored = await $.store.get(storeKey(sessionId))
-  const registry = isRegistry(stored)
-    ? stored
-    : emptyRegistry(sessionId, await $.clock.now())
+  const own = isRegistry(stored) && stored.threads.length > 0 ? stored : undefined
+  searched.add(sessionId)
+  const carried = own === undefined ? await inherited($, sessionId) : undefined
+  const registry =
+    own ?? carried ?? emptyRegistry(sessionId, await $.clock.now())
   await update($, held, () => registry)
+
+  if (carried !== undefined) {
+    await $.store.set(storeKey(sessionId), carried)
+  }
+
+  // A register that arrives with open threads brings its pane with it.
+  if (openCount(registry) > 0) {
+    showPane($)
+  }
 
   return registry
 }
@@ -95,9 +142,18 @@ const inputSchema = {
         properties: {
           action: {
             type: 'string',
-            enum: ['open', 'update', 'close', 'park', 'wait', 'need', 'import'],
+            enum: [
+              'open',
+              'update',
+              'close',
+              'park',
+              'wait',
+              'need',
+              'import',
+              'list',
+            ],
             description:
-              'open: a new thread, the tool assigns its handle. update: reword the same ask, or add context. close: resolved or dropped, with a reason. park: the user deferred it. wait: it depends on someone else, the reason says who or what. need: back to needing the user. import: bring in a thread that already has a handle from before the register existed.',
+              'open: a new thread, the tool assigns its handle. update: reword the same ask, or add context. close: resolved or dropped, with a reason. park: the user deferred it. wait: it depends on someone else, the reason says who or what. need: back to needing the user. import: bring in a thread that already has a handle from before the register existed. list: change nothing and read the register back.',
           },
           handle: {
             type: ['integer', 'string'],
@@ -222,7 +278,7 @@ export const register: Register = on => {
     }
 
     if (openCount(applied.registry) > 0) {
-      void $.ui.open({ id: PANE, title: 'Open Threads' })
+      showPane($)
     }
 
     return {
@@ -273,7 +329,7 @@ export const register: Register = on => {
       }
     }
 
-    void $.ui.open({ id: PANE, title: 'Open Threads' })
+    showPane($)
 
     return {
       text: listing(registry, now, args === 'all'),

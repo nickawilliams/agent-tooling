@@ -97,6 +97,10 @@ export const applyOps = (
     const context = asText(op.context)
     const reason = asText(op.reason)
 
+    if (op.action === 'list') {
+      continue
+    }
+
     if (op.action === 'open') {
       if (text === undefined) {
         lines.push('open: needs text.')
@@ -256,6 +260,7 @@ export const registerForModel = (registry: Registry, now: number): string => {
     body.length > 0 ? body.join('\n\n') : 'No open threads.',
     closed.length > 0 ? `Closed: ${closed.join(', ')}.` : '',
     `Next handle: ${handle(registry.next)}.`,
+    `Register of session ${registry.sessionId}.`,
     '</open-threads-register>',
   ]
     .filter(line => line !== '')
@@ -278,6 +283,10 @@ export const detail = (thread: Thread): string =>
   ]
     .filter(line => line !== '')
     .join('\n')
+
+/** The session a rendered register names, to find it again after the id changes. */
+export const sessionOf = (text: string): string | undefined =>
+  [...text.matchAll(/Register of session ([\w-]+)\./g)].at(-1)?.[1]
 
 /** The handles a text cites, as numbers, in order and without repeats. */
 export const citedHandles = (text: string): number[] => [

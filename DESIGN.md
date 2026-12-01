@@ -1072,5 +1072,15 @@ handles over.
 - `/ot prune`, a guided review of long-lived threads, which past
   sessions show being asked for by hand.
 - Cloud sessions and the VS Code extension are untested.
-- A session continued under a new id (`continued-in`) starts with an
-  empty register and relies on `import`.
+
+**Continued sessions** (2026-12-01, the day of the cutover). Leaving a
+session and re-entering it carries the conversation on under a new
+session id (the old transcript ends with a `continued-in` row), and the
+register, keyed by session id, started empty there. Every rendered
+register now ends with the session it belongs to, and a session with no
+register of its own looks through its conversation for the last such
+line and copies that session's register. A copy, not a shared register,
+so a fork and its origin can diverge. The lookup runs once per session
+id, and a register that arrives with open threads opens its pane. The
+tool also takes `list`, which changes nothing and reads the register
+back.

@@ -254,3 +254,49 @@ test('the pane and the band draw the register on every surface', async ($, on) =
     await band.unmount()
   }
 })
+
+test('a conversation continued under a new id keeps its register', async ($, on) => {
+  // Seen 2026-12-01: leaving a session and re-entering it carried the
+  // conversation on as a new session id, and the register started empty.
+  const before = applyOps(
+    emptyRegistry('session-old', 0),
+    [
+      { action: 'open', text: 'Still open after the id changed.' },
+      { action: 'open', text: 'Closed before it.' },
+      { action: 'close', handle: 2, reason: 'done' },
+    ],
+    1,
+  ).registry
+  mock.store(on, { 'registry:session-old': before })
+  mock.clock(on, { now: 2_000 })
+  on('session.id', () => ({ value: 'session-new' }))
+  on('session.messages', () => ({
+    value: [
+      {
+        role: 'assistant',
+        text: '',
+        toolUses: [
+          {
+            tool_use_id: 't1',
+            tool: TOOL,
+            input: {},
+            text: 'Opened OT1.\n\nRegister of session session-old.',
+          },
+        ],
+      },
+    ],
+  }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
+  on('command.register', () => ({ value: { command: 'ot' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const listed = await $.tool.call({ tool: TOOL, ops: [{ action: 'list' }] })
+
+  expect(String(listed.result)).toContain('`OT1` — Still open after the id changed.')
+  expect(String(listed.result)).toContain('Closed: OT2.')
+  expect(String(listed.result)).toContain('Next handle: OT3.')
+  expect(String(listed.result)).toContain('Register of session session-new.')
+})
