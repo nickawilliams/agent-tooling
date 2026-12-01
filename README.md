@@ -38,6 +38,7 @@ other items are extracted into it only once a second client uses them
 | Plugin | Skills |
 |---|---|
 | `auto-title` | `/auto-title`, `/auto-title:slug` |
+| `open-threads` | `/ot` (a mod: no skills) |
 | `pr` | `/pr:review`, `/pr:address`, `/pr:sweep`, `/pr:automate` |
 | `relay` | `/dispatch`, `/pickup` |
 | `work` | `/standup`, `/15five`, `/state-the-nature`, `/ready-room`, `/make-it-so` |
@@ -111,6 +112,22 @@ one you give it (`/auto-title /pr:review 3442`), and sets the title even
 if one exists. `/auto-title status` shows the handlers found at the last
 session start and any problem that has disabled it. Needs `jq` and
 `claude` on `PATH`.
+
+`open-threads` is a mod (a TypeScript hooks module) that keeps the Open
+Threads register outside the conversation, in a store keyed by session,
+so handles survive compaction and a resume. The model changes the
+register through one tool, which assigns each `OT{n}` handle; a thread
+is `needs-you`, `waiting`, `parked`, or `closed`. The register rides
+beside every prompt, and the plugin adds the convention to the system
+prompt itself. Replies carry only the threads a turn opened, changed, or
+closed; the full register is in a pane and a one-line band above the
+prompt. `/ot` lists it, `/ot <n>` shows one thread with its history, and
+`/ot all` includes closed ones. It is in the marketplace but **not
+installed yet**: the same convention still stands as prose in
+`common/instructions/AGENTS.md`, and the two are swapped in one step
+(see DESIGN.md). Until then, try it with
+`claude --plugin-dir clients/claude/plugins/open-threads`. Check it with
+`claude plugin validate` and `claude plugin test` on its folder.
 
 ## Install
 

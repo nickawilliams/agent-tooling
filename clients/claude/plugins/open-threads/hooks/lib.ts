@@ -1,0 +1,327 @@
+// The register's rules, free of the engine: every function here is pure, so
+// the tests exercise numbering and state changes without a session.
+
+import type { Registry, Thread, ThreadState } from '../types'
+
+export type Op = {
+  action?: unknown
+  handle?: unknown
+  text?: unknown
+  context?: unknown
+  reason?: unknown
+  state?: unknown
+}
+
+export type Applied = {
+  registry: Registry
+  /** One line per op, for the model. */
+  lines: string[]
+  /** Handles this batch touched, for the end-of-turn check. */
+  touched: number[]
+}
+
+const OPEN_STATES: readonly ThreadState[] = ['needs-you', 'waiting', 'parked']
+const STATES: readonly ThreadState[] = [...OPEN_STATES, 'closed']
+
+export const handle = (n: number): string => `OT${n}`
+
+export const emptyRegistry = (sessionId: string, now: number): Registry => ({
+  sessionId,
+  next: 1,
+  threads: [],
+  updatedAt: now,
+})
+
+const asText = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+
+// Accepts 7, "7" and "OT7": the model and the user both write the handle.
+export const asNumber = (value: unknown): number | undefined => {
+  const n =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string'
+        ? Number(value.trim().replace(/^OT/i, ''))
+        : Number.NaN
+
+  return Number.isInteger(n) && n > 0 ? n : undefined
+}
+
+const asState = (value: unknown): ThreadState | undefined =>
+  STATES.find(state => state === value)
+
+const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' ')
+
+/**
+ * Applies a batch of ops in order. An op that fails is reported and skipped;
+ * the rest still apply, so one bad handle doesn't lose a batch.
+ */
+export const applyOps = (
+  before: Registry,
+  ops: readonly Op[],
+  now: number,
+): Applied => {
+  let next = before.next
+  const threads = before.threads.map(thread => ({ ...thread }))
+  const lines: string[] = []
+  const touched = new Set<number>()
+
+  const find = (op: Op): Thread | string => {
+    const n = asNumber(op.handle)
+
+    if (n === undefined) {
+      return `${String(op.action)}: needs a handle.`
+    }
+
+    return (
+      threads.find(thread => thread.n === n) ??
+      `${handle(n)}: no such thread. Handles are assigned by "open".`
+    )
+  }
+
+  const move = (
+    thread: Thread,
+    state: ThreadState,
+    action: string,
+    reason: string | undefined,
+  ): void => {
+    thread.state = state
+    thread.reason = reason
+    thread.updatedAt = now
+    thread.history = [...thread.history, { at: now, action, note: reason }]
+    touched.add(thread.n)
+  }
+
+  for (const op of ops) {
+    const text = asText(op.text)
+    const context = asText(op.context)
+    const reason = asText(op.reason)
+
+    if (op.action === 'open') {
+      if (text === undefined) {
+        lines.push('open: needs text.')
+        continue
+      }
+
+      const state = asState(op.state) ?? 'needs-you'
+
+      if (state === 'closed') {
+        lines.push('open: a thread cannot be opened closed.')
+        continue
+      }
+
+      const n = next
+      next += 1
+      threads.push({
+        n,
+        text: oneLine(text),
+        context,
+        state,
+        reason,
+        openedAt: now,
+        updatedAt: now,
+        history: [{ at: now, action: 'open', note: oneLine(text) }],
+      })
+      touched.add(n)
+      lines.push(`Opened ${handle(n)} (${state}).`)
+      continue
+    }
+
+    if (op.action === 'import') {
+      const n = asNumber(op.handle)
+
+      if (n === undefined || text === undefined) {
+        lines.push('import: needs the existing handle and its text.')
+        continue
+      }
+
+      if (threads.some(thread => thread.n === n)) {
+        lines.push(`${handle(n)}: already in the register; not imported.`)
+        continue
+      }
+
+      const state = asState(op.state) ?? 'needs-you'
+      threads.push({
+        n,
+        text: oneLine(text),
+        context,
+        state,
+        reason,
+        openedAt: now,
+        updatedAt: now,
+        history: [{ at: now, action: 'import', note: oneLine(text) }],
+      })
+      next = Math.max(next, n + 1)
+      touched.add(n)
+      lines.push(`Imported ${handle(n)} (${state}).`)
+      continue
+    }
+
+    const thread = find(op)
+
+    if (typeof thread === 'string') {
+      lines.push(thread)
+      continue
+    }
+
+    if (op.action === 'update') {
+      if (text === undefined && context === undefined) {
+        lines.push(`${handle(thread.n)}: update needs text or context.`)
+        continue
+      }
+
+      if (text !== undefined) {
+        thread.text = oneLine(text)
+        thread.history = [
+          ...thread.history,
+          { at: now, action: 'update', note: thread.text },
+        ]
+      }
+
+      thread.context = context ?? thread.context
+      thread.updatedAt = now
+      touched.add(thread.n)
+      lines.push(`Updated ${handle(thread.n)}.`)
+    } else if (op.action === 'close') {
+      if (reason === undefined) {
+        lines.push(`${handle(thread.n)}: close needs a reason.`)
+        continue
+      }
+
+      move(thread, 'closed', 'close', reason)
+      lines.push(`Closed ${handle(thread.n)}.`)
+    } else if (op.action === 'park') {
+      move(thread, 'parked', 'park', reason)
+      lines.push(`Parked ${handle(thread.n)}.`)
+    } else if (op.action === 'wait') {
+      if (reason === undefined) {
+        lines.push(`${handle(thread.n)}: wait needs a reason: who or what.`)
+        continue
+      }
+
+      move(thread, 'waiting', 'wait', reason)
+      lines.push(`${handle(thread.n)} is waiting.`)
+    } else if (op.action === 'need') {
+      move(thread, 'needs-you', 'need', reason)
+      lines.push(`${handle(thread.n)} needs the user.`)
+    } else {
+      lines.push(`Unknown action: ${String(op.action)}.`)
+    }
+  }
+
+  return {
+    registry: { ...before, next, threads, updatedAt: now },
+    lines,
+    touched: [...touched].sort((a, b) => a - b),
+  }
+}
+
+export const byState = (registry: Registry, state: ThreadState): Thread[] =>
+  registry.threads
+    .filter(thread => thread.state === state)
+    .sort((a, b) => a.n - b.n)
+
+export const openCount = (registry: Registry): number =>
+  registry.threads.filter(thread => thread.state !== 'closed').length
+
+const days = (from: number, now: number): string => {
+  const count = Math.floor((now - from) / 86_400_000)
+
+  return count < 1 ? 'today' : `${count}d`
+}
+
+const row = (thread: Thread, now: number): string => {
+  const reason = thread.reason === undefined ? '' : ` [${thread.reason}]`
+
+  return `- \`${handle(thread.n)}\` — ${thread.text}${reason} (opened ${days(thread.openedAt, now)})`
+}
+
+/** The register as the model reads it beside each prompt. */
+export const registerForModel = (registry: Registry, now: number): string => {
+  const sections = [
+    ['Needs the user', byState(registry, 'needs-you')],
+    ['Waiting on someone else', byState(registry, 'waiting')],
+    ['Parked', byState(registry, 'parked')],
+  ] as const
+  const body = sections
+    .filter(([, threads]) => threads.length > 0)
+    .map(([title, threads]) =>
+      [`${title}:`, ...threads.map(thread => row(thread, now))].join('\n'),
+    )
+  const closed = byState(registry, 'closed').map(thread => handle(thread.n))
+
+  return [
+    '<open-threads-register>',
+    'The Open Threads register for this session, from the open-threads tool. It is the record: trust it over any earlier reply or summary.',
+    body.length > 0 ? body.join('\n\n') : 'No open threads.',
+    closed.length > 0 ? `Closed: ${closed.join(', ')}.` : '',
+    `Next handle: ${handle(registry.next)}.`,
+    '</open-threads-register>',
+  ]
+    .filter(line => line !== '')
+    .join('\n')
+}
+
+const when = (at: number): string => new Date(at).toISOString().slice(0, 16)
+
+/** Everything known about one thread: `/ot <n>`, and a handle the user cites. */
+export const detail = (thread: Thread): string =>
+  [
+    `\`${handle(thread.n)}\` — ${thread.text}`,
+    `State: ${thread.state}${thread.reason === undefined ? '' : ` (${thread.reason})`}`,
+    thread.context === undefined ? '' : `Context: ${thread.context}`,
+    'History:',
+    ...thread.history.map(
+      event =>
+        `- ${when(event.at)} ${event.action}${event.note === undefined ? '' : `: ${event.note}`}`,
+    ),
+  ]
+    .filter(line => line !== '')
+    .join('\n')
+
+/** The handles a text cites, as numbers, in order and without repeats. */
+export const citedHandles = (text: string): number[] => [
+  ...new Set([...text.matchAll(/\bOT(\d+)\b/g)].map(match => Number(match[1]))),
+]
+
+/** The in-reply block for the given handles, in the format replies use. */
+export const block = (registry: Registry, handles: readonly number[]): string => {
+  const rows = handles
+    .map(n => registry.threads.find(thread => thread.n === n))
+    .filter(thread => thread !== undefined)
+    .map(thread =>
+      thread.state === 'closed'
+        ? `- \`${handle(thread.n)}\` — Closed: ${thread.reason ?? 'resolved'}`
+        : thread.state === 'needs-you'
+          ? `- \`${handle(thread.n)}\` — ${thread.text}`
+          : `- \`${handle(thread.n)}\` — ${thread.state === 'waiting' ? 'Waiting' : 'Parked'}: ${thread.text}`,
+    )
+
+  return rows.length === 0 ? '' : ['---', '', '**Open Threads**', '', ...rows].join('\n')
+}
+
+/** The full register as `/ot` prints it for the person. */
+export const listing = (
+  registry: Registry,
+  now: number,
+  withClosed: boolean,
+): string => {
+  const sections = [
+    ['Needs you', byState(registry, 'needs-you')],
+    ['Waiting', byState(registry, 'waiting')],
+    ['Parked', byState(registry, 'parked')],
+    ...(withClosed ? ([['Closed', byState(registry, 'closed')]] as const) : []),
+  ] as const
+  const body = sections
+    .filter(([, threads]) => threads.length > 0)
+    .map(([title, threads]) =>
+      [`**${title}**`, ...threads.map(thread => row(thread, now))].join('\n'),
+    )
+  const closed = byState(registry, 'closed').length
+
+  return body.length > 0
+    ? body.join('\n\n')
+    : closed > 0 && !withClosed
+      ? `No open threads. ${closed} closed: /ot all`
+      : 'No open threads.'
+}

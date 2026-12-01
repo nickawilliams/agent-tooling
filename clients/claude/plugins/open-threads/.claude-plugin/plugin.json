@@ -1,0 +1,10 @@
+{
+  "name": "open-threads",
+  "version": "0.1.0",
+  "description": "Keep the Open Threads register in a per-session store: stable OT handles, thread states, a pane, and /ot",
+  "author": {
+    "name": "nickawilliams"
+  },
+  "repository": "https://github.com/nickawilliams/agent-tooling",
+  "types": "./types/index.d.ts"
+}

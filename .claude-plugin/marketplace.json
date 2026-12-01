@@ -11,6 +11,11 @@
       "description": "Name a session after the skill that starts it; any plugin's skill can opt in with a handler beside its SKILL.md"
     },
     {
+      "name": "open-threads",
+      "source": "./clients/claude/plugins/open-threads",
+      "description": "Keep the Open Threads register in a per-session store: stable OT handles, thread states, a pane, and /ot"
+    },
+    {
       "name": "pr",
       "source": "./clients/claude/plugins/pr",
       "description": "Review pull requests, sweep for PRs awaiting review, and address review feedback"

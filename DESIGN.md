@@ -987,3 +987,86 @@ Reference facts, tested 2026-11-04 on Claude Code 2.1.308:
   with Haiku in about two seconds, against seven with settings loaded.
 - `systemMessage` from `SessionStart` is shown in the TUI and persists,
   styled as a muted info line.
+
+### `open-threads` plugin
+
+*Built 2026-12-01; not yet cut over.* The Open Threads convention, moved
+out of `common/instructions/AGENTS.md` into a plugin that owns the
+register. It is the repo's first mod: a TypeScript hooks module rather
+than command hooks, because the design needs a tool the model calls, a
+pane, and text beside each prompt, and a bash plugin offers none of the
+three natively.
+
+**Why.** About 900 blocks in nine past sessions were read before
+designing (citations are `<session prefix>:<transcript line>`). The
+format never drifted: rule, label, handle, and em dash were right in
+every block, so nothing here polices format. What failed was the
+register itself, which lived only in the last rendered block:
+
+- It reverted to a stale state, dropping 14 live handles and reviving 10
+  closed ones (`642c:16505`); lost seven handles across a compaction
+  (`289b:3081`); and reissued two closed numbers to unrelated items
+  (`adb4:7391`).
+- A handle's ask changed under it (`adb4` OT29 had three meanings).
+- The block was missing on dozens of turns with threads open, and before
+  about 15% of `AskUserQuestion` calls.
+- Waits on other people, FYIs, and parked chores rode along as threads,
+  one of them in 71 of 75 blocks (`07c5`).
+- Items leaned on the reply around them ("choose below"), and about a
+  third of the messages that quote a handle ask what it is.
+- About half of all blocks repeated the previous handle set.
+
+**Decisions** (2026-12-01).
+
+- *A mod, not command hooks.* Chosen over a bash plugin shaped like
+  `relay`.
+- *Delta-only replies.* A reply lists only the threads its turn opened,
+  changed, or closed. The full register is in the pane, the band, and
+  `/ot`. Chosen over restating the full set, which the prose spec
+  required only because the block was the sole register.
+- *Named `open-threads`, command `/ot`*, matching the handle prefix.
+
+**Mechanics.**
+
+- The register is one JSON value per session in the plugin's `$.store`
+  (`registry:<session id>`), mirrored in `$.state` for the drawings. It
+  holds each thread's text, context, state, reason, and history, and the
+  next unused number. Registers untouched for 90 days are swept, since
+  the store is one file capped at 4 MiB.
+- The model changes it through `mcp__open-threads__threads`, a batch of
+  ops: `open`, `update`, `close` (reason required), `park`, `wait`
+  (reason required), `need`, and `import`. The tool assigns numbers, so
+  reuse can't happen. It is answered at `tool.call`, ahead of the
+  permission check: a prompt per change would defeat it.
+- `prompt.submit` attaches the register to every prompt, which is what
+  carries it across compaction. A closed handle the user cites arrives
+  with its record.
+- `prompt.compose` adds the convention as a session section, only when
+  the request offers the tool, so subagents don't get it.
+  `hooks/convention.ts` is then the one copy of the spec.
+- `turn.complete` adds the block beneath an answer that changed threads
+  and named none of them. That text is shown but not written to the
+  transcript.
+- `import` brings a session that predates the plugin in with its
+  handles.
+
+**Checked** on Claude Code 2.1.330: `claude plugin validate`, nine
+`claude plugin test` cases (numbering, close reasons, states, import,
+resume, and the pane and band on all four surfaces), and a headless run
+with `--plugin-dir` across two resumes, in which the model opened a
+thread, closed it on an `OT1:` reply, and explained the closed handle.
+
+**Not yet.**
+
+- *Cutover.* Installing the plugin while the prose stands would put two
+  specs in force that disagree (full restatement against delta-only).
+  So the install in each config dir and the removal of the "Open
+  Threads" section from `common/instructions/AGENTS.md` happen together.
+  Both config dirs link that one file.
+- The pane and band have been drawn only under the test kit, not in a
+  live terminal.
+- `/ot prune`, a guided review of long-lived threads, which past
+  sessions show being asked for by hand.
+- Cloud sessions and the VS Code extension are untested.
+- A session continued under a new id (`continued-in`) starts with an
+  empty register and relies on `import`.

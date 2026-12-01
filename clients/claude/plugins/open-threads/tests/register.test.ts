@@ -1,0 +1,256 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { applyOps, block, citedHandles, emptyRegistry } from '../hooks/lib'
+
+const TOOL = 'mcp__open-threads__threads'
+
+// Each failure named here was seen in a real session; the citation is
+// `<session-id-prefix>:<transcript line>`.
+
+test('handles are never reused after a close (adb4:7391)', () => {
+  const start = emptyRegistry('s', 0)
+  const opened = applyOps(
+    start,
+    [
+      { action: 'open', text: 'Pick the encrypt endpoint.' },
+      { action: 'open', text: 'Re-request the review?' },
+    ],
+    1,
+  )
+  const closed = applyOps(
+    opened.registry,
+    [
+      { action: 'close', handle: 1, reason: 'answered' },
+      { action: 'close', handle: 'OT2', reason: 'answered' },
+    ],
+    2,
+  )
+  const again = applyOps(
+    closed.registry,
+    [{ action: 'open', text: 'Something unrelated.' }],
+    3,
+  )
+
+  expect(again.touched).toEqual([3])
+  expect(again.registry.next).toBe(4)
+  expect(again.registry.threads.map(thread => thread.state)).toEqual([
+    'closed',
+    'closed',
+    'needs-you',
+  ])
+})
+
+test('a close needs a reason, and keeps its record (adb4:4640)', () => {
+  const opened = applyOps(
+    emptyRegistry('s', 0),
+    [{ action: 'open', text: 'Rotate the Jira token.' }],
+    1,
+  )
+  const refused = applyOps(opened.registry, [{ action: 'close', handle: 1 }], 2)
+
+  expect(refused.lines).toEqual(['OT1: close needs a reason.'])
+  expect(refused.registry.threads[0]?.state).toBe('needs-you')
+
+  const closed = applyOps(
+    opened.registry,
+    [{ action: 'close', handle: 1, reason: 'rotated by hand' }],
+    3,
+  )
+
+  expect(closed.registry.threads[0]?.history.map(event => event.action)).toEqual([
+    'open',
+    'close',
+  ])
+  expect(block(closed.registry, [1])).toContain(
+    '- `OT1` — Closed: rotated by hand',
+  )
+})
+
+test('waiting and parked threads leave the needs-you set (adb4:3827)', () => {
+  const opened = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'open', text: 'Reviewer has to approve the PR.' },
+      { action: 'open', text: 'Session table mod.' },
+    ],
+    1,
+  )
+  const moved = applyOps(
+    opened.registry,
+    [
+      { action: 'wait', handle: 1, reason: 'reviewer approval' },
+      { action: 'park', handle: 2, reason: 'not now' },
+    ],
+    2,
+  )
+
+  expect(moved.registry.threads.map(thread => thread.state)).toEqual([
+    'waiting',
+    'parked',
+  ])
+})
+
+test('an import keeps the handle and lifts the high-water mark', () => {
+  const imported = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'import', handle: 46, text: 'Close the PR after the retest.' },
+      { action: 'import', handle: 84, text: 'Old item.', state: 'closed' },
+    ],
+    1,
+  )
+
+  expect(imported.registry.next).toBe(85)
+  expect(
+    applyOps(imported.registry, [{ action: 'import', handle: 46, text: 'x' }], 2)
+      .lines,
+  ).toEqual(['OT46: already in the register; not imported.'])
+})
+
+test('a bad op is reported and the rest of the batch applies', () => {
+  const applied = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'close', handle: 9, reason: 'done' },
+      { action: 'open', text: 'A real one.' },
+    ],
+    1,
+  )
+
+  expect(applied.lines[0]).toContain('OT9: no such thread')
+  expect(applied.touched).toEqual([1])
+})
+
+test('handles a text cites are read once each, in order', () => {
+  expect(citedHandles('OT50: drop this\nOT49: stale?\nand OT50 again')).toEqual([
+    50, 49,
+  ])
+})
+
+test('the tool numbers threads and the register rides each prompt', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: 1_000 })
+  on('session.id', () => ({ value: 'session-a' }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
+  on('command.register', () => ({ value: { command: 'ot' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  let seen: readonly string[] = []
+  on('prompt.submit', (_, e) => {
+    seen = e.context ?? []
+
+    return { text: e.text }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const first = await $.tool.call({
+    tool: TOOL,
+    ops: [{ action: 'open', text: 'Merge now or wait for the retest?' }],
+  })
+
+  expect(String(first.result)).toContain('Opened OT1 (needs-you).')
+
+  await $.tool.call({
+    tool: TOOL,
+    ops: [{ action: 'close', handle: 1, reason: 'merged' }],
+  })
+  await $.prompt.submit({
+    text: 'OT1: what was this?',
+    wait: false,
+    origin: { kind: 'composer' },
+  })
+
+  // The register survives in the store, and a closed handle the user cites
+  // arrives with its record (the dispatch's "say what a closed handle was").
+  expect(seen.join('\n')).toContain('Closed: OT1.')
+  expect(seen.join('\n')).toContain('The user cites a closed thread.')
+  expect(seen.join('\n')).toContain('Next handle: OT2.')
+})
+
+test('a resumed session finds its register in the store', async ($, on) => {
+  const stored = applyOps(
+    emptyRegistry('session-b', 0),
+    [{ action: 'open', text: 'Carried over a restart.' }],
+    1,
+  ).registry
+  mock.store(on, { 'registry:session-b': stored })
+  mock.clock(on, { now: 2_000 })
+  on('session.id', () => ({ value: 'session-b' }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
+  on('command.register', () => ({ value: { command: 'ot' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const opened = await $.tool.call({
+    tool: TOOL,
+    ops: [{ action: 'open', text: 'A second thread.' }],
+  })
+
+  expect(String(opened.result)).toContain('Opened OT2 (needs-you).')
+})
+
+test('the pane and the band draw the register on every surface', async ($, on) => {
+  const stored = applyOps(
+    emptyRegistry('session-c', 0),
+    [
+      { action: 'open', text: 'Merge now or wait?' },
+      { action: 'open', text: 'Reviewer approval.', state: 'waiting' },
+    ],
+    1,
+  ).registry
+  mock.store(on, { 'registry:session-c': stored })
+  mock.clock(on, { now: 2_000 })
+  on('session.id', () => ({ value: 'session-c' }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
+  on('command.register', () => ({ value: { command: 'ot' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const pane = await $.ui.mount({
+      plugin: 'open-threads',
+      component: 'Pane',
+      requestId: 'open-threads',
+      surface,
+      props: {
+        title: 'Open Threads',
+        isFocused: false,
+        bodyColumns: 40,
+        placement: 'dock',
+        scroll: { offset: 0, bodyRows: 20 },
+        view: {},
+      },
+    })
+
+    expect(
+      (await pane.find({ type: 'Text', text: /OT1/ }))?.text,
+    ).toBe('OT1 Merge now or wait?')
+    await pane.unmount()
+
+    const band = await $.ui.mount({
+      plugin: 'open-threads',
+      component: 'AbovePrompt',
+      requestId: 'band',
+      surface,
+      props: {
+        hasSurvey: false,
+        isCollapsed: false,
+        isWorking: false,
+        maxRows: 3,
+        bodyColumns: 80,
+        scroll: { offset: 0, bodyRows: 3 },
+        view: {},
+      },
+    })
+
+    expect((await band.find({ type: 'Text', text: /Open Threads/ }))?.text).toBe(
+      'Open Threads: 1 need you · 1 waiting · /ot',
+    )
+    await band.unmount()
+  }
+})
