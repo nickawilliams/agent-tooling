@@ -410,8 +410,9 @@ export const register: Register = on => {
     const room = e.props.bodyColumns - ROW_INDENT - gutter - 1
     const indent = ' '.repeat(ROW_INDENT)
 
+    // A blank row above sets the band apart from the transcript's last line.
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" paddingTop={1}>
         <Text dimColor>
           Open Threads: {summary === '' ? 'none open' : summary}
           {isDefault ? '' : ` · showing ${filter.join(', ')}`} · /ot

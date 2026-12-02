@@ -126,8 +126,8 @@ open threads only by default. `/ot` chooses what the band lists: any of
 `open`, `waiting`, `parked`, `closed`, or `all`, and bare `/ot` goes
 back to the open ones. `/ot <n>` prints one thread with its context and
 history, and so does pressing its row. The list is printed in the
-transcript only where no band shows it. It replaced the "Open Threads" section of
-the global instructions on 2026-12-01, so the plugin's
+transcript only where no band shows it. It replaced the "Open Threads"
+section of the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that
 was already running picks it up on `/reload-plugins`. Check the plugin
 with `claude plugin validate` and `claude plugin test` on its folder.
