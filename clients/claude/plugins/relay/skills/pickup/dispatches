@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 
 #?/name     dispatches — List work dispatched to a repo for a later session
-#?/version  1.3.1
-#?/synopsis dispatches [count|hook|origin <file>]
+#?/version  1.4.0
+#?/synopsis dispatches [count|hook|origin <file>|stamp]
 #?/description
  # Reads the pending dispatch queue written by the `dispatch` skill and
  # renders it. The default mode prints a human-readable list, costing no
  # model round trip when run directly. The `hook` mode emits SessionStart
- # hook JSON instead, and `origin` reports how to reach the session that
- # wrote a dispatch.
+ # hook JSON instead, `origin` reports how to reach the session that
+ # wrote a dispatch, and `stamp` prints the frontmatter that makes that
+ # possible.
  #
  # Ships inside the `relay` plugin's `pickup` skill, not on $PATH, so the
  # skill and the code its SessionStart hook runs move together; the hook in
@@ -24,6 +25,7 @@ set -euo pipefail
 
 readonly DISPATCH_SUBDIR=".claude/dispatches"
 readonly STALE_DAYS=7
+readonly HARNESS="claude-code"
 readonly CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
 
 #@/private
@@ -444,6 +446,46 @@ dispatches::hook() {
     "$(dispatches::_json_escape "${context}")"
 }
 
+#@/subcommand stamp
+ # Print the frontmatter lines that identify the session writing a dispatch.
+ #
+ # Everything here is a fact about the running session that its
+ # conversation doesn't hold, so the `dispatch` skill takes these lines
+ # from this output instead of composing them. `harness` names the tool
+ # that wrote the dispatch, which tells a reader how to interpret
+ # `session` and `config`; `transcript` is the resolved path, for a reader
+ # that doesn't know this harness's layout.
+ #
+ # @env     CLAUDE_CODE_SESSION_ID  Session id; "unknown" if unset
+ # @env     CLAUDE_CONFIG_DIR       Claude Code state; falls back to ~/.claude
+ #
+ # @stdout                 from-branch (in a git repo), at, session,
+ #                         config, host, harness, and transcript (if found)
+ #
+ # @exit    0              Always
+ ##
+dispatches::stamp() {
+  local session="${CLAUDE_CODE_SESSION_ID:-}"
+  local home branch at transcript=""
+
+  home="$(dispatches::_realdir "${CLAUDE_HOME}")"
+  branch="$(git branch --show-current 2> /dev/null || true)"
+  # ISO 8601 with a colon in the offset: +0000 becomes +00:00.
+  at="$(date +%Y-%m-%dT%H:%M:%S%z)"
+  at="${at%??}:${at: -2}"
+  [[ -n "${session}" && -n "${home}" ]] \
+    && transcript="$(dispatches::_transcript "${session}" "${home}")"
+
+  [[ -n "${branch}" ]] && printf 'from-branch: %s\n' "${branch}"
+  printf 'at: %s\n' "${at}"
+  printf 'session: %s\n' "${session:-unknown}"
+  printf 'config: %s\n' "${home:-${CLAUDE_HOME}}"
+  printf 'host: %s\n' "${HOSTNAME%%.*}"
+  printf 'harness: %s\n' "${HARNESS}"
+  [[ -n "${transcript}" ]] && printf 'transcript: %s\n' "${transcript}"
+  return 0
+}
+
 #@/subcommand origin
  # Report how to reach the session that wrote a dispatch.
  #
@@ -451,6 +493,9 @@ dispatches::hook() {
  # rest:
  #
  #   session      the sender's session id, or "unknown"
+ #   harness      the tool that wrote the dispatch, when it isn't this
+ #                one; its session can't be looked up here, so only a
+ #                transcript path it recorded itself is reported
  #   from         the sender's repo
  #   transcript   the sender's transcript
  #   transcript?  a transcript that mentions the dispatch; a guess
@@ -482,7 +527,7 @@ dispatches::hook() {
  ##
 dispatches::origin() {
   local file="${1:-}" root="${CLAUDE_PROJECT_DIR:-${PWD}}"
-  local session from config host own dir found name
+  local session from config host harness recorded own dir found name
   local this_host="${HOSTNAME%%.*}" elsewhere=""
   local transcripts="" live="" running="" boundary=""
   local -a dirs=()
@@ -500,14 +545,21 @@ dispatches::origin() {
   host="${host%%.*}"
   [[ -n "${host}" && "${host}" != "unknown" && "${host}" != "${this_host}" ]] \
     && elsewhere="${host}"
+  harness="$(dispatches::_field "${file}" harness || true)"
+  [[ "${harness}" == "${HARNESS}" ]] && harness=""
+  recorded="$(dispatches::_field "${file}" transcript || true)"
+  recorded="${recorded/#\~/${HOME}}"
   [[ "${session}" == "unknown" ]] && session=""
   [[ "${config}" == "unknown" ]] && config=""
   config="${config/#\~/${HOME}}"
 
   own="$(dispatches::_realdir "${CLAUDE_HOME}")"
-  while IFS= read -r dir; do
-    [[ -n "${dir}" ]] && dirs+=("${dir}")
-  done < <(dispatches::_config_dirs "${config}" "${from}")
+  # Another harness's ids and directories mean nothing to these lookups.
+  if [[ -z "${harness}" ]]; then
+    while IFS= read -r dir; do
+      [[ -n "${dir}" ]] && dirs+=("${dir}")
+    done < <(dispatches::_config_dirs "${config}" "${from}")
+  fi
 
   for dir in ${dirs[@]+"${dirs[@]}"}; do
     found=""
@@ -534,7 +586,18 @@ dispatches::origin() {
     [[ -n "${session}" && -n "${found}${name}" ]] && break
   done
 
+  # The path the sender recorded stands in when the lookup finds nothing:
+  # another harness's transcript, or a config directory not searched.
+  if [[ -z "${transcripts}" && -f "${recorded}" ]]; then
+    transcripts="transcript  ${recorded}"$'\n'
+    dir="$(dispatches::_realdir "${recorded%/*}")"
+    if [[ -z "${harness}" && "${dir}" != "${own}/"* ]]; then
+      boundary="${dir%/projects/*}"
+    fi
+  fi
+
   printf 'session     %s\n' "${session:-unknown}"
+  [[ -n "${harness}" ]] && printf 'harness     %s\n' "${harness}"
   [[ -n "${from}" ]] && printf 'from        %s\n' "${from}"
   [[ -n "${transcripts}" ]] && printf '%s' "${transcripts}"
   [[ -n "${live}" ]] && printf 'live        %s\n' "${live}"
@@ -597,5 +660,6 @@ case "${1:-}" in
   count)  dispatches::count || true ;;
   hook)   dispatches::hook  || true ;;
   origin) dispatches::origin "${2:-}" ;;
+  stamp)  dispatches::stamp ;;
   *)      dispatches        || true ;;
 esac

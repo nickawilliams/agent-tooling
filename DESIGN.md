@@ -611,6 +611,15 @@ is subordinated and both still answer to the bare `/dispatch` and `/pickup`
   messaging socket, which lives in `/tmp` and never syncs, exists. When no
   transcript turns up, `origin` lists the config directories it
   `searched`, so a directory it didn't know about is a visible gap.
+- *Added 2026-12-02.* First step toward a dispatch another harness could
+  pick up. `harness: claude-code` says whose `session` and `config` these
+  are, and `transcript` records the resolved path so a reader needs no
+  knowledge of Claude Code's layout. `dispatch` no longer composes the
+  identifying frontmatter: `dispatches stamp` prints it. `origin` skips
+  its Claude lookups for a dispatch from another harness and reports only
+  the transcript path that harness recorded. Still Claude-bound, and left
+  until a second client exists: the queue's `.claude/dispatches/` location
+  and the script's home inside this plugin.
 
 ### `work` plugin
 

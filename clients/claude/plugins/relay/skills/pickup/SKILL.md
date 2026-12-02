@@ -137,6 +137,11 @@ own.
 
   Either way, take the answer to your question and leave the rest where it
   is.
+- **`harness <name>`: written by another tool.** The sender wasn't Claude
+  Code, so its session can't be looked up or messaged from here. If it
+  recorded a transcript path, that is printed, but the file is in that
+  tool's own format: search it as text for the dispatch's terms rather
+  than expecting the structure of a Claude Code transcript.
 - **`elsewhere <host>`: written on another machine.** The dispatch arrived
   with a synced repo, and the session that wrote it isn't running on this
   machine, so there is nothing to message. A transcript line can still
@@ -170,12 +175,13 @@ which this last one comes up often enough to offer unprompted.
 
 ## Listing without a model round trip
 
-The script has four modes, and two of them never involve a model:
+The script has five modes, and two of them never involve a model:
 
 | Mode | Output | Used by |
 |---|---|---|
 | *(none)* | human-readable list, stale flags | step 1 above |
 | `origin <file>` | the sending session's id, transcript, and whether it's reachable | step 3 above |
+| `stamp` | frontmatter lines identifying the running session | the `dispatch` skill |
 | `count` | bare number, empty when zero | the oh-my-posh status-line segment |
 | `hook` | SessionStart JSON | the plugin's `SessionStart` hook |
 

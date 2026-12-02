@@ -41,15 +41,15 @@ reason it exists.
 
 **Do not explore.** No file reads, no searches, no test runs, no
 verification passes. Write from what is already in the conversation. The
-one exception is a single cheap state probe for the frontmatter, which
-can't come from the conversation:
+one exception is a single call for the frontmatter, which can't come from
+the conversation:
 
 ```bash
-git branch --show-current
-echo "${CLAUDE_CODE_SESSION_ID:-unknown}"
-echo "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
-hostname -s
+bash "${CLAUDE_PLUGIN_ROOT}/skills/pickup/dispatches" stamp
 ```
+
+It prints finished frontmatter lines identifying this session. Run it from
+the session's project directory, so the branch it reports is this repo's.
 
 If you find yourself wanting to check something
 before writing it, don't: write it down as unverified and move on. The
@@ -162,21 +162,19 @@ the chat for the user to copy, and say why. The manual path always works.
 ---
 summary: <one line, lowercase, no trailing period>
 from: <source repo path>
-from-branch: <branch, omit if not a repo>
-at: <ISO 8601 timestamp>
-session: <session id from the probe, or "unknown">
-config: <config directory from the probe>
-host: <hostname from the probe>
+<the lines `stamp` printed, verbatim>
 ---
 
 <body>
 ```
 
-`session`, `config` and `host` are the destination's way back to this
-conversation: `pickup` uses them to find this session's transcript, and to
-message this session directly while it is still running. Take all three
-from the probe's output, never from memory or a guess. A wrong id is worse than
-`unknown`, which at least sends `pickup` looking.
+`stamp` supplies `from-branch`, `at`, `session`, `config`, `host`,
+`harness` and `transcript`, leaving out any it can't establish. Copy its
+lines as printed; never write one from memory or a guess. Most of them are
+the destination's way back to this conversation: `pickup` uses them to
+find this session's transcript, and to message this session directly while
+it is still running. A wrong id is worse than `unknown`, which at least
+sends `pickup` looking.
 
 `config` matters because a session id only means something inside the
 Claude Code config directory that session ran under. A repo whose
@@ -185,7 +183,14 @@ registry of running sessions there, where a destination session running
 under `~/.claude` would never look. `host` covers the repo that syncs
 between machines: the dispatch travels with it and this session doesn't,
 so `pickup` can say the sender is on another machine instead of finding
-nothing and not knowing why.
+nothing and not knowing why. `harness` and `transcript` are for a reader
+that isn't Claude Code: the first says whose session id this is, the
+second is the transcript's path already worked out, so reading it takes no
+knowledge of where this harness keeps things.
+
+In the body, name harness-specific tooling for what it is. "Run the
+`/pr:review` skill (a Claude Code plugin skill)" still makes sense to
+another agent; a bare `/pr:review` doesn't.
 
 `summary` is read by the arrival hook, so keep it to one line and make it
 read as the task ("design a real auth layer, current one is ad-hoc"), not
