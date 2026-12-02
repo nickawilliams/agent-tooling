@@ -349,9 +349,17 @@ export const normalized = (registry: Registry): Registry => ({
   })),
 })
 
-/** A thread as one row of the pane or the band. */
+/** A thread's text and, in brackets, why it is where it is. */
+export const rowText = (thread: Thread): string =>
+  `${thread.text}${thread.reason === undefined ? '' : ` [${thread.reason}]`}`
+
+/** A thread as one row: its handle, then its text. */
 export const paneRow = (thread: Thread): string =>
-  `${handle(thread.n)} ${thread.text}${thread.reason === undefined ? '' : ` [${thread.reason}]`}`
+  `${handle(thread.n)} ${rowText(thread)}`
+
+/** The width of the widest handle among threads, so a column fits them all. */
+export const handleWidth = (threads: readonly Thread[]): number =>
+  threads.reduce((most, thread) => Math.max(most, handle(thread.n).length), 0)
 
 /** A text cut to a width, its end marked when anything was left out. */
 export const fitted = (text: string, columns: number): string =>

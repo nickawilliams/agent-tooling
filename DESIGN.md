@@ -1121,3 +1121,13 @@ engine reported. Both went, because the band is the view that stands in
 for the block replies used to end with, and it has to show the open
 threads whatever else is on screen. A band taller than its slot is the
 engine's to scroll.
+
+**Rows** (2026-12-01). A row in the band or the pane is two columns: the
+handle, in a theme color so it follows the person's theme, and the
+text. In the pane the text wraps under itself rather than under the
+handle. The band also lists waiting and parked threads, dim and tagged
+with their state, under the open ones, up to eight rows in all with the
+rest counted. A row is a button (in the pane, its handle is): a press
+runs `/ot <n>` through `$.command.run`, which queues until the session
+is idle. Buttons take a press only while the band or pane holds the
+keyboard (ctrl+x tab, or a click).

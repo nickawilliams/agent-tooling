@@ -11,12 +11,14 @@ import {
   citedHandles,
   detail,
   fitted,
+  handleWidth,
   emptyRegistry,
   handle,
   listing,
   liveCount,
   normalized,
   paneRow,
+  rowText,
   registerForModel,
   sessionOf,
 } from './lib'
@@ -49,7 +51,10 @@ const isRegistry = (value: unknown): value is Registry =>
   Array.isArray((value as Registry).threads) &&
   typeof (value as Registry).next === 'number'
 
-const BAND_THREADS = 5
+const BAND_OPEN = 5
+const BAND_ROWS = 8
+// A theme key, so the handles follow the person's theme.
+const HANDLE_COLOR = 'suggestion'
 const PANE_MIN_COLUMNS = 32
 const PANE_MAX_COLUMNS = 64
 
@@ -77,6 +82,14 @@ const showPane = async (
   await update($, view, () => ({ isPaneOpen: isPlaced, withClosed }))
 
   return isPlaced
+}
+
+// A pressed row prints its thread, as typing `/ot <n>` would. The command is
+// queued until the session is idle; one that can't be queued is let go.
+const showDetail = ($: Dollar, n: number): void => {
+  void $.command
+    .run({ command: COMMAND, args: String(n) })
+    .catch(() => undefined)
 }
 
 // Session ids whose missing register has already been looked for in the
@@ -376,7 +389,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     const registry = await read($, held)
     const { withClosed } = await read($, view)
     const groups = [
@@ -389,7 +402,11 @@ export const register: Register = on => {
       ],
     ] as const
     const shown = groups.filter(([, threads]) => threads.length > 0)
+    const gutter = handleWidth(shown.flatMap(([, threads]) => threads)) + 1
 
+    // Two columns, so text that wraps lines up under the text and the
+    // handles stay in a gutter of their own. The handle is the button: a
+    // press prints that thread's detail.
     return (
       <Box flexDirection="column">
         {shown.length === 0 && <Text dimColor>No open threads.</Text>}
@@ -397,9 +414,27 @@ export const register: Register = on => {
           <Box flexDirection="column" marginBottom={1}>
             <Text bold>{title}</Text>
             {threads.map(thread => (
-              <Text dimColor={title !== 'Open'}>
-                {paneRow(thread)}
-              </Text>
+              <Box flexDirection="row">
+                <Box width={gutter} flexShrink={0}>
+                  <Button
+                    key={`pane-${thread.n}`}
+                    plain
+                    onPress={() => showDetail($, thread.n)}
+                  >
+                    <Text
+                      color={title === 'Open' ? HANDLE_COLOR : undefined}
+                      dimColor={title !== 'Open'}
+                    >
+                      {handle(thread.n)}
+                    </Text>
+                  </Button>
+                </Box>
+                <Box flexGrow={1} flexShrink={1}>
+                  <Text dimColor={title !== 'Open'} wrap="wrap">
+                    {rowText(thread)}
+                  </Text>
+                </Box>
+              </Box>
             ))}
           </Box>
         ))}
@@ -418,32 +453,60 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     const open = byState(registry, 'open')
+    const waiting = byState(registry, 'waiting')
+    const parked = byState(registry, 'parked')
     const parts = [
       [open.length, 'open'],
-      [byState(registry, 'waiting').length, 'waiting'],
-      [byState(registry, 'parked').length, 'parked'],
+      [waiting.length, 'waiting'],
+      [parked.length, 'parked'],
     ] as const
     const summary = parts
       .filter(([count]) => count > 0)
       .map(([count, label]) => `${count} ${label}`)
       .join(' · ')
 
-    // The band is the standing view, so it lists the open threads whether or
-    // not the pane is open: one row each, cut to the band's width, the rest
+    // The band is the standing view, so it lists the threads whether or not
+    // the pane is open: the open ones first, then the waiting and parked ones
+    // dim, one row each and cut to the band's width. What doesn't fit is
     // counted. A band taller than its slot is the engine's to scroll.
-    const listed = open.slice(0, BAND_THREADS)
-    const more = open.length - listed.length
+    const listed = open.slice(0, BAND_OPEN)
+    const quiet = [...waiting, ...parked].slice(0, BAND_ROWS - listed.length)
+    const hidden = liveCount(registry) - listed.length - quiet.length
+    const gutter = handleWidth([...listed, ...quiet])
+    const room = e.props.bodyColumns - gutter - 1
 
     return (
       <Box flexDirection="column">
         <Text dimColor>
           Open Threads: {summary} · /ot
-          {more > 0 ? ` (${more} more open)` : ''}
+          {hidden > 0 ? ` (${hidden} more)` : ''}
         </Text>
         {listed.map(thread => (
-          <Text>{fitted(paneRow(thread), e.props.bodyColumns)}</Text>
+          <Button
+            key={`band-${thread.n}`}
+            plain
+            onPress={() => showDetail($, thread.n)}
+          >
+            <Text color={HANDLE_COLOR}>
+              {handle(thread.n).padEnd(gutter)}
+            </Text>{' '}
+            <Text>{fitted(thread.text, room)}</Text>
+          </Button>
+        ))}
+        {quiet.map(thread => (
+          <Button
+            key={`band-${thread.n}`}
+            plain
+            dimColor
+            onPress={() => showDetail($, thread.n)}
+          >
+            <Text dimColor>{handle(thread.n).padEnd(gutter)}</Text>{' '}
+            <Text dimColor>
+              {fitted(`${thread.state}: ${thread.text}`, room)}
+            </Text>
+          </Button>
         ))}
       </Box>
     )

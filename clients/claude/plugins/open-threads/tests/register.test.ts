@@ -234,9 +234,10 @@ test('the pane and the band draw the register on every surface', async ($, on) =
       },
     })
 
+    expect(await pane.find({ type: 'Button', key: 'pane-1' })).toBeDefined()
     expect(
-      (await pane.find({ type: 'Text', text: /OT1/ }))?.text,
-    ).toBe('OT1 Merge now or wait?')
+      (await pane.find({ type: 'Text', text: /Merge now/ }))?.text,
+    ).toBe('Merge now or wait?')
     await pane.unmount()
 
     const band = await $.ui.mount({
@@ -259,10 +260,18 @@ test('the pane and the band draw the register on every surface', async ($, on) =
       'Open Threads: 1 open · 1 waiting · /ot',
     )
     // The band lists each open thread on a row of its own, cut to its width.
-    expect((await band.find({ type: 'Text', text: /^OT1/ }))?.text).toBe(
-      'OT1 Merge now or wait?',
+    expect(await band.find({ type: 'Button', key: 'band-1' })).toBeDefined()
+    // A press must never fail the band, whatever the host does with it.
+    if (surface === 'terminal') {
+      await band.press({ key: 'band-1' })
+    }
+    expect((await band.find({ type: 'Text', text: /Merge now/ }))?.text).toBe(
+      'Merge now or wait?',
     )
-    expect(await band.find({ type: 'Text', text: /^OT2/ })).toBeUndefined()
+    // A waiting thread gets a dim row of its own under the open ones.
+    expect((await band.find({ type: 'Text', text: /^waiting:/ }))?.text).toBe(
+      'waiting: Reviewer approval.',
+    )
     await band.unmount()
   }
 })
@@ -395,8 +404,8 @@ test('/ot prints the list only where no pane shows it', async ($, on) => {
     },
   })
 
-  expect((await pane.find({ type: 'Text', text: /^OT2/ }))?.text).toBe(
-    'OT2 Done. [done]',
+  expect((await pane.find({ type: 'Text', text: /^Done/ }))?.text).toBe(
+    'Done. [done]',
   )
   await pane.unmount()
 

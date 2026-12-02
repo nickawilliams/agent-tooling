@@ -120,8 +120,10 @@ register through one tool, which assigns each `OT{n}` handle; a thread
 is `open`, `waiting`, `parked`, or `closed`. The register rides
 beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
-closed. A band above the prompt is the standing view: a summary line
-and up to five open threads, one row each. The full register is in a
+closed. A band above the prompt is the standing view: a summary line,
+up to five open threads, and the waiting and parked ones dim beneath
+them, one row each with the handle in the theme's accent color. A row
+is a button: pressing it prints that thread's detail. The full register is in a
 pane that opens only on `/ot`, which prints the list in the transcript
 only where no pane can be placed. `/ot` opens the pane, `/ot all` adds closed threads to it, and
 `/ot <n>` prints one thread with its context and history. It replaced the "Open Threads" section of
