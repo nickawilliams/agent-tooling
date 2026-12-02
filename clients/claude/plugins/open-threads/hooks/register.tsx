@@ -64,6 +64,16 @@ const TITLE_COLOR = 'text'
 // Dimming has one level, so a closed row goes a step further than a
 // waiting or parked one by being dimmed from the theme's faintest gray.
 const CLOSED_COLOR = 'subtle'
+// One mark per state for the band's first column (the `state_style` setting).
+// Each is a single cell wide in a terminal and has no emoji form, which the
+// likelier marks (a pause sign, an hourglass) don't manage.
+const STATE_GLYPH: Record<ThreadState, string> = {
+  open: '●',
+  waiting: '⧗',
+  parked: '○',
+  closed: '✓',
+}
+const GLYPH_COLUMNS = 1
 
 // In a terminal the dim attribute overrides the color beneath it, so a
 // closed row there shows its faint color undimmed; an app composes the two.
@@ -257,8 +267,12 @@ export const register: Register = (on, options) => {
   const defaultFilter: readonly ThreadState[] =
     parseFilter(String(options.default_filter ?? '')) ?? ['open']
   const defaultSort: Sort = options.default_sort === 'id' ? 'id' : 'status'
-  // The `show_title` setting: off, the band is its rows alone.
-  const hasTitle = options.show_title !== false
+  // The `title_position` setting also turns the title off: `hidden`, the
+  // band is its rows alone.
+  const hasTitle = options.title_position !== 'hidden'
+  // The `state_style` setting: a mark in a column before the handle, or a
+  // `(state)` prefix on the text of a thread that isn't open.
+  const hasGlyphs = options.state_style !== 'prefix'
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
     options.press_action === 'cite' ? 'cite' : 'answer'
@@ -488,7 +502,9 @@ export const register: Register = (on, options) => {
     // the text column, under the thread texts.
     const unseen = hiddenCounts(registry, rows, filter)
     const label = (thread: Thread): string =>
-      thread.state === 'open' ? thread.text : `(${thread.state}) ${thread.text}`
+      hasGlyphs || thread.state === 'open'
+        ? thread.text
+        : `(${thread.state}) ${thread.text}`
     const handleColor = (thread: Thread): string | undefined =>
       thread.state === 'open'
         ? HANDLE_COLOR
@@ -510,7 +526,12 @@ export const register: Register = (on, options) => {
     const isGrid = e.surface === 'terminal'
 
     const nothing = `Nothing ${filter.join(', ')}.`
-    const room = e.props.bodyColumns - FRAME_COLUMNS - gutter - COLUMN_GAP
+    const room =
+      e.props.bodyColumns -
+      FRAME_COLUMNS -
+      gutter -
+      COLUMN_GAP -
+      (hasGlyphs ? GLYPH_COLUMNS + COLUMN_GAP : 0)
     const body = rows.length === 0 ? (
       <Box flexDirection="column">
         <Text dimColor>{nothing}</Text>
@@ -518,6 +539,19 @@ export const register: Register = (on, options) => {
       </Box>
     ) : (
       <Box flexDirection="row" columnGap={COLUMN_GAP}>
+        {hasGlyphs && (
+          <Box flexDirection="column" flexShrink={0}>
+            {rows.map(thread => (
+              <Text
+                color={handleColor(thread)}
+                dimColor={isDimmed(thread, isGrid)}
+              >
+                {STATE_GLYPH[thread.state]}
+              </Text>
+            ))}
+            {unseen !== '' && <Text> </Text>}
+          </Box>
+        )}
         <Box flexDirection="column" flexShrink={0}>
           {rows.map(thread => (
             <Button
@@ -527,10 +561,11 @@ export const register: Register = (on, options) => {
               onPress={() => press($, thread.n, pressAction)}
             >
               <Text
+                bold
                 color={handleColor(thread)}
                 dimColor={isDimmed(thread, isGrid)}
               >
-                {handle(thread.n)}
+                {isGrid ? handle(thread.n).padEnd(gutter) : handle(thread.n)}
               </Text>
             </Button>
           ))}

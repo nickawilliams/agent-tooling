@@ -1181,3 +1181,12 @@ deduplicated within its group. Shift-click is not available to a
 button, so the choice is the `press_action` setting. `userConfig` holds
 that, the default filter and sort, and the title's visibility and
 position. A state column in place of the prefix was tried and reverted.
+
+**State marks** (2026-12-01). A one-cell column left of the handles
+carries each thread's state: `●` open, `⧗` waiting, `○` parked, `✓`
+closed, chosen by eye and each a single cell with no emoji form. It is
+the default of a `state_style` setting whose other value keeps the
+`(state)` prefix. Handles are bold and, in the terminal, padded to the
+widest one listed so every button is the same width. The title's two
+settings became one: `title_position` takes `hidden` beside `left`,
+`center`, and `right`.

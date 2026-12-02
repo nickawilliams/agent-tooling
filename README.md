@@ -122,16 +122,18 @@ beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
 closed. A band above the prompt is the one view of it: in the terminal
 a bordered box with the title set into its top edge, then one row per
-thread with the handle in the theme's accent color, open threads only by
-default, and a last line counting the states not listed. `/ot` chooses
+thread (a mark for its state, then the handle in bold, then its text),
+open threads only by default, and a last line counting the states not
+listed. `/ot` chooses
 what the band lists: any of `open`, `waiting`, `parked`, `closed`,
 `some` (all but closed), or `all`, with `--sort=id` or `--sort=status`
 for the order; bare `/ot` goes back to the defaults. `/ot OT7` prints a
 thread with its context and history, several at once if several are
 named (`/ot OT3, OT4 and OT65`). Pressing a handle writes it into the
 prompt, as an `OT7: ` answer line or as a comma-joined citation.
-Settings (`/config`) cover the default filter and sort, the title and
-its position, and what a press does. The list is printed in the
+Settings (`/config`) cover the default filter and sort, where the title
+sits or whether it shows, whether a state is a mark or a `(parked)`
+prefix, and what a press does. The list is printed in the
 transcript only where no band shows it. It replaced the "Open Threads"
 section of the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that

@@ -500,7 +500,7 @@ test('rows are grouped by state, or put in handle order', () => {
 
 test(
   'the configured defaults are what a bare /ot goes back to',
-  { options: { default_filter: 'some', default_sort: 'id', show_title: false } },
+  { options: { default_filter: 'some', default_sort: 'id', title_position: 'hidden' } },
   async ($, on) => {
     const stored = applyOps(
       emptyRegistry('session-e', 0),
@@ -606,3 +606,40 @@ test('answer mode starts a line per handle, caret at its end', () => {
   expect(again.text).toBe('OT7: yes\nOT9: no')
   expect(again.cursor).toBe('OT7: yes'.length)
 })
+
+for (const [style, mark, prefix] of [
+  ['glyph', true, false],
+  ['prefix', false, true],
+] as const) {
+  test(
+    `state_style ${style} marks a parked thread`,
+    { options: { default_filter: 'some', state_style: style } },
+    async ($, on) => {
+      const stored = applyOps(
+        emptyRegistry('session-g', 0),
+        [
+          { action: 'open', text: 'Open one.' },
+          { action: 'open', text: 'Parked one.', state: 'parked' },
+        ],
+        1,
+      ).registry
+      mock.store(on, { 'registry:session-g': stored })
+      mock.clock(on, { now: 2_000 })
+      on('session.id', () => ({ value: 'session-g' }))
+      on('session.surfaces', () => ({ value: ['terminal'] }))
+      on('tool.register', () => ({ value: { tool: TOOL } }))
+      on('command.register', () => ({ value: { command: 'ot' } }))
+      on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      expect((await band.find({ type: 'Text', text: /^○$/ })) !== undefined).toBe(mark)
+      expect((await band.find({ type: 'Text', text: /^●$/ })) !== undefined).toBe(mark)
+      expect(
+        (await band.find({ type: 'Text', text: /\(parked\) Parked one/ })) !== undefined,
+      ).toBe(prefix)
+      await band.unmount()
+    },
+  )
+}
