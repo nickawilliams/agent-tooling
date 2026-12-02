@@ -976,7 +976,13 @@ Code names it for the conversation's first prompt, not for the session
 it came from: the branch of `EX-1337 · fix-sync · implement` read
 `/make-it-so EX-1337 (Branch)`, and because that is a title, nothing
 renamed it. Now the branch takes the title of the session it was
-branched from, suffix kept: `EX-1337 · fix-sync · implement (Branch)`.
+branched from, with `branch-` before its last field, the verb:
+`EX-1337 · fix-sync · branch-implement`, and with a target,
+`… · branch-review → api#3442`. The mark sits in the verb, where the
+format already says what kind of session this is, and keeps the title
+lowercase and free of a second notation; the first cut the same day
+kept Claude Code's ` (Branch)` suffix. A title with no ` · ` is
+prefixed whole (`branch-notes`).
 Any title is carried, one from `/rename` included, since the branch's
 default name is nobody's choice. Left alone: a branch named on the
 prompt (`/branch <name>`, seen as a title without the suffix), and a
@@ -1010,8 +1016,10 @@ on 2.1.330 by logging hook payloads:
   (the title without a branch suffix) under
   `${CLAUDE_PLUGIN_DATA}/branches/<hash>`, so every branch of a
   session, and every branch of one of its branches, takes the next
-  number. A branch of a branch is therefore `… (Branch 2)`, not
-  `… (Branch) (Branch)`. The counters are never swept: a swept one
+  number, written `branch-2-implement`. A branch of a branch is
+  therefore `… · branch-2-implement`, not `… · branch-branch-implement`:
+  a mark already on the title, this prefix or Claude Code's suffix,
+  comes off before the count. The counters are never swept: a swept one
   would hand out a number already in the session list.
 
 `claude --resume <id> --fork-session` has the same `source` and was

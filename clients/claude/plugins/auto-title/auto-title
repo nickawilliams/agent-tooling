@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     auto-title — Name a session after the skill that starts it
-#?/version  1.6.0
+#?/version  1.7.0
 #?/synopsis auto-title {index|prompt|status|slug <text...>}
 #?/description
  # Hook script for the auto-title plugin. `index` runs at SessionStart:
@@ -17,8 +17,9 @@
  # Claude Code names after the conversation's first prompt, so the
  # branch of `EX-1337 · fix-sync · implement` would read
  # `/make-it-so EX-1337 (Branch)`. When the session it was branched
- # from has a title, the branch gets that title with the `(Branch)`
- # suffix instead: `index` works it out and shows it, and the branch's
+ # from has a title, the branch gets that title with `branch-` before
+ # its last field instead (`EX-1337 · fix-sync · branch-implement`):
+ # `index` works it out and shows it, and the branch's
  # first prompt, through `prompt`, makes it stick. See
  # auto_title::_branch_title.
  #
@@ -297,7 +298,10 @@ auto_title::_write_index() {
  #
  # Claude Code names an unnamed branch `<first prompt> (Branch)` and
  # drops the title of the session it came from. This gives the branch
- # that title back, suffix kept. Nothing is printed, and Claude Code's
+ # that title back with `branch-` before its last ` · ` field, which
+ # in the house format is the verb: `EX-1337 · fix-sync · implement`
+ # gives `EX-1337 · fix-sync · branch-implement`, and a title with no
+ # field separator is prefixed whole. Nothing is printed, and Claude Code's
  # name stands, when the branch was named on the prompt (`/branch
  # <name>`, seen as a title without the suffix) or when the session it
  # came from has no title of its own.
@@ -313,12 +317,14 @@ auto_title::_write_index() {
  #
  # Claude Code numbers its own names (`(Branch 2)`) so two branches
  # don't share one, but it numbers the name it gave, not this one. So
- # the number comes from a counter per base title, the title without a
- # branch suffix, under ${CLAUDE_PLUGIN_DATA}/branches: every branch of
- # `T`, and every branch of a branch of it, takes the next number.
+ # the number comes from a counter per base title, the title without
+ # a branch mark (this one's prefix or Claude Code's suffix), under
+ # ${CLAUDE_PLUGIN_DATA}/branches: every branch of `T`, and every
+ # branch of a branch of it, takes the next number, written
+ # `branch-2-implement`.
  # The counters are a few bytes each and are never pruned, because a
  # pruned one would hand out a number already in the session list.
- # Without the data directory or a hasher every branch is `(Branch)`.
+ # Without the data directory or a hasher every branch is unnumbered.
  #
  # @env     CLAUDE_PLUGIN_DATA  Holds the counters
  #
@@ -332,6 +338,7 @@ auto_title::_write_index() {
  ##
 auto_title::_branch_title() {
   local payload="${1}" current transcript parent base key file="" count=0
+  local head="" last mark="branch-"
 
   current="$(jq -r '.session_title // empty' <<< "${payload}")"
   [[ "${current}" =~ ${BRANCH_SUFFIX} ]] || return 0
@@ -353,6 +360,14 @@ auto_title::_branch_title() {
     && base="${base%"${BASH_REMATCH[0]}"}"
   [[ -n "${base}" ]] || return 0
 
+  # The last field takes the mark; one it already carries comes off
+  # first, so the counter is keyed on the title the branches share.
+  last="${base##* · }"
+  [[ "${last}" != "${base}" ]] && head="${base%" · ${last}"} · "
+  [[ "${last}" =~ ^branch-([0-9]+-)? ]] && last="${last#"${BASH_REMATCH[0]}"}"
+  [[ -n "${last}" ]] || return 0
+  base="${head}${last}"
+
   if [[ -n "${CLAUDE_PLUGIN_DATA:-}" ]]; then
     key="$(auto_title::_hash "${base}")"
     [[ -n "${key}" ]] && file="${CLAUDE_PLUGIN_DATA}/branches/${key}"
@@ -364,11 +379,8 @@ auto_title::_branch_title() {
       && printf '%s\n' "$(( count + 1 ))" > "${file}" 2>/dev/null
   fi
 
-  if (( count > 0 )); then
-    printf '%s (Branch %s)' "${base}" "$(( count + 1 ))"
-  else
-    printf '%s (Branch)' "${base}"
-  fi
+  (( count > 0 )) && mark+="$(( count + 1 ))-"
+  printf '%s%s%s' "${head}" "${mark}" "${last}"
 }
 
 #@/private
