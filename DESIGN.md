@@ -1042,6 +1042,15 @@ on 2.1.330 by logging hook payloads:
   comes off before the count. The counters are never swept: a swept one
   would hand out a number already in the session list.
 
+`/auto-title` in a branch keeps the mark. A replayed handler knows
+nothing of branches and gives the plain title, which left the branch
+and the session it came from under one name. The hook now marks the
+replay's title when the transcript holds `forkedFrom` entries: with
+the mark the session already has (on its title or pending) when that
+is for the same base title, so running it twice changes nothing, else
+with the next number, as for a branch named on the prompt, where
+running `/auto-title` is asking for the house title back.
+
 `claude --resume <id> --fork-session` has the same `source` and was
 not tested; it is renamed only if Claude Code gives it a `(Branch)`
 name. `check branch` runs the cases over stub transcripts.

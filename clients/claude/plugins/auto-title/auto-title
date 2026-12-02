@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     auto-title — Name a session after the skill that starts it
-#?/version  1.7.0
+#?/version  1.8.0
 #?/synopsis auto-title {index|prompt|status|slug <text...>}
 #?/description
  # Hook script for the auto-title plugin. `index` runs at SessionStart:
@@ -68,6 +68,10 @@ readonly TITLE_MAX=80
 # The suffix Claude Code ends an unnamed branch's title with, as a
 # regex: `(Branch)`, or `(Branch 2)` and up when the name is taken.
 readonly BRANCH_SUFFIX=' \(Branch( [0-9]+)?\)$'
+
+# The mark this plugin puts on a branch's title instead, leading the
+# title's last field, as a regex: `branch-`, or `branch-2-` and up.
+readonly BRANCH_MARK='^branch-([0-9]+-)?'
 
 # The slug rules' two knobs. A name keeps at most SLUG_WORDS words once
 # the stopwords are gone; an outline prefix ("A.", "Part 1:") stays in
@@ -294,6 +298,135 @@ auto_title::_write_index() {
 }
 
 #@/private
+ # Print a title without its branch mark.
+ #
+ # Takes off Claude Code's ` (Branch)` suffix, then the `branch-` or
+ # `branch-<n>-` that leads the last ` · ` field. What is left is the
+ # title a session and all its branches share, which the counter is
+ # keyed on.
+ #
+ # @operand <title>        A session title
+ #
+ # @stdout                 The base title, or nothing if no words are left
+ ##
+auto_title::_branch_base() {
+  local base="${1}" head="" last
+
+  [[ "${base}" =~ ${BRANCH_SUFFIX} ]] && base="${base%"${BASH_REMATCH[0]}"}"
+  last="${base##* · }"
+  [[ "${last}" != "${base}" ]] && head="${base%" · ${last}"} · "
+  [[ "${last}" =~ ${BRANCH_MARK} ]] && last="${last#"${BASH_REMATCH[0]}"}"
+  [[ -n "${last}" ]] || return 0
+  printf '%s%s' "${head}" "${last}"
+}
+
+#@/private
+ # Print the mark a title carries on its last field, if any.
+ #
+ # @operand <title>        A session title
+ #
+ # @stdout                 `branch-`, `branch-<n>-`, or nothing
+ ##
+auto_title::_branch_marked() {
+  local last="${1##* · }"
+
+  [[ "${last}" =~ ${BRANCH_MARK} ]] && printf '%s' "${BASH_REMATCH[0]}"
+  return 0
+}
+
+#@/private
+ # Take the next branch mark for a base title.
+ #
+ # @env     CLAUDE_PLUGIN_DATA  Holds the counters
+ #
+ # @operand <base>         From auto_title::_branch_base
+ #
+ # @writes  $CLAUDE_PLUGIN_DATA/branches/<hash>  The base title's count
+ #
+ # @stdout                 `branch-`, or `branch-<n>-` from the second on
+ ##
+auto_title::_branch_mark() {
+  local key file="" count=0
+
+  if [[ -n "${CLAUDE_PLUGIN_DATA:-}" ]]; then
+    key="$(auto_title::_hash "${1}")"
+    [[ -n "${key}" ]] && file="${CLAUDE_PLUGIN_DATA}/branches/${key}"
+  fi
+  if [[ -n "${file}" ]]; then
+    [[ -r "${file}" ]] && count="$(< "${file}")"
+    [[ "${count}" =~ ^[0-9]+$ ]] || count=0
+    mkdir -p "${file%/*}" 2>/dev/null \
+      && printf '%s\n' "$(( count + 1 ))" > "${file}" 2>/dev/null
+  fi
+  if (( count > 0 )); then
+    printf 'branch-%s-' "$(( count + 1 ))"
+  else
+    printf 'branch-'
+  fi
+}
+
+#@/private
+ # Put a branch mark before a base title's last field.
+ #
+ # @operand <base>         From auto_title::_branch_base
+ # @operand <mark>         `branch-` or `branch-<n>-`
+ #
+ # @stdout                 The marked title
+ ##
+auto_title::_branch_apply() {
+  local base="${1}" mark="${2}" head="" last
+
+  last="${base##* · }"
+  [[ "${last}" != "${base}" ]] && head="${base%" · ${last}"} · "
+  printf '%s%s%s' "${head}" "${mark}" "${last}"
+}
+
+#@/private
+ # Mark a title that `/auto-title` made, when the session is a branch.
+ #
+ # A replayed handler knows nothing of branches and gives the title of
+ # the session branched from, which would leave two sessions under one
+ # name. A session is a branch when its transcript holds entries
+ # copied from another (`forkedFrom`). The mark is the one the session
+ # already has, on its title or pending for it, when that is for the
+ # same base title, so `/auto-title` twice changes nothing; otherwise
+ # the next one, as for a branch named on the prompt or one retitled
+ # for other work.
+ #
+ # @env     CLAUDE_PLUGIN_DATA  Holds the pending title and the counters
+ #
+ # @operand <title>        The title the replay gave
+ # @operand <payload>      UserPromptSubmit payload
+ #
+ # @reads   The session's transcript
+ # @reads   $CLAUDE_PLUGIN_DATA/pending/<session_id>.json
+ #
+ # @stdout                 The title, marked if the session is a branch
+ ##
+auto_title::_branch_retitle() {
+  local title="${1}" payload="${2}" transcript session_id base had mark=""
+
+  transcript="$(jq -r '.transcript_path // empty' <<< "${payload}")"
+  base="$(auto_title::_branch_base "${title}")"
+  if [[ -z "${base}" || -z "${transcript}" ]] \
+      || ! grep -q -m 1 '"forkedFrom":{"sessionId":"' "${transcript}" \
+        2>/dev/null; then
+    printf '%s' "${title}"
+    return 0
+  fi
+
+  session_id="$(jq -r '.session_id // empty' <<< "${payload}")"
+  had="$(jq -r '.title // empty' \
+    "${CLAUDE_PLUGIN_DATA:-}/pending/${session_id}.json" 2>/dev/null)"
+  [[ -n "${had}" ]] \
+    || had="$(jq -r '.session_title // empty' <<< "${payload}")"
+  [[ "$(auto_title::_branch_base "${had}")" == "${base}" ]] \
+    && mark="$(auto_title::_branch_marked "${had}")"
+  [[ -n "${mark}" ]] || mark="$(auto_title::_branch_mark "${base}")"
+  auto_title::_branch_apply "${base}" "${mark}"
+}
+
+#@/private
  # Print the title for a session made by `/branch`, or nothing.
  #
  # Claude Code names an unnamed branch `<first prompt> (Branch)` and
@@ -337,8 +470,7 @@ auto_title::_write_index() {
  # @stdout                 The title, or nothing to leave the name alone
  ##
 auto_title::_branch_title() {
-  local payload="${1}" current transcript parent base key file="" count=0
-  local head="" last mark="branch-"
+  local payload="${1}" current transcript parent base
 
   current="$(jq -r '.session_title // empty' <<< "${payload}")"
   [[ "${current}" =~ ${BRANCH_SUFFIX} ]] || return 0
@@ -356,31 +488,9 @@ auto_title::_branch_title() {
   [[ -n "${base}" ]] || base="$(grep '"type":"custom-title"' \
     "${transcript%/*}/${parent}.jsonl" 2>/dev/null \
     | tail -n 1 | jq -r '.customTitle // empty' 2>/dev/null)"
-  [[ "${base}" =~ ${BRANCH_SUFFIX} ]] \
-    && base="${base%"${BASH_REMATCH[0]}"}"
+  base="$(auto_title::_branch_base "${base}")"
   [[ -n "${base}" ]] || return 0
-
-  # The last field takes the mark; one it already carries comes off
-  # first, so the counter is keyed on the title the branches share.
-  last="${base##* · }"
-  [[ "${last}" != "${base}" ]] && head="${base%" · ${last}"} · "
-  [[ "${last}" =~ ^branch-([0-9]+-)? ]] && last="${last#"${BASH_REMATCH[0]}"}"
-  [[ -n "${last}" ]] || return 0
-  base="${head}${last}"
-
-  if [[ -n "${CLAUDE_PLUGIN_DATA:-}" ]]; then
-    key="$(auto_title::_hash "${base}")"
-    [[ -n "${key}" ]] && file="${CLAUDE_PLUGIN_DATA}/branches/${key}"
-  fi
-  if [[ -n "${file}" ]]; then
-    [[ -r "${file}" ]] && count="$(< "${file}")"
-    [[ "${count}" =~ ^[0-9]+$ ]] || count=0
-    mkdir -p "${file%/*}" 2>/dev/null \
-      && printf '%s\n' "$(( count + 1 ))" > "${file}" 2>/dev/null
-  fi
-
-  (( count > 0 )) && mark+="$(( count + 1 ))-"
-  printf '%s%s%s' "${head}" "${mark}" "${last}"
+  auto_title::_branch_apply "${base}" "$(auto_title::_branch_mark "${base}")"
 }
 
 #@/private
@@ -875,7 +985,9 @@ auto_title::_invocations() {
  #
  # A branch's first prompt, whatever it says, sets the title that
  # auto_title::index left pending for it; see there. `/auto-title`
- # passes that by and names the session its own way.
+ # passes that by and names the session its own way, keeping the
+ # branch mark when the session is a branch (see
+ # auto_title::_branch_retitle).
  #
  # @env     CLAUDE_PLUGIN_DATA  Persistent data directory holding the index
  #
@@ -973,6 +1085,7 @@ auto_title::prompt() {
   done
 
   if [[ -n "${title}" ]]; then
+    title="$(auto_title::_branch_retitle "${title}" "${payload}")"
     jq -nc --arg title "${title}" --arg from "${line#*$'\x1f'}" \
       '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
         sessionTitle: $title,

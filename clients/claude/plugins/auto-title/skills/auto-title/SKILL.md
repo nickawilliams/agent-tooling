@@ -69,4 +69,5 @@ takes the title of the session it came from, with `branch-` (or
 `EX-1337 · fix-sync · branch-implement`, in place of the first-prompt name Claude Code
 gives. The title shows at once and is saved by the branch's first
 prompt. `/branch <name>` keeps the typed name, and a branch of an
-untitled session keeps Claude Code's.
+untitled session keeps Claude Code's. `/auto-title` in a branch, a
+named one included, keeps or adds the `branch-` mark.

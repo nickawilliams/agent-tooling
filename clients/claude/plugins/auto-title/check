@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     check — Exercise the slug rules and the title format
-#?/version  1.3.0
+#?/version  1.4.0
 #?/synopsis check [slug|format|override|cache|branch|model]
 #?/description
  # Table-driven checks for the plugin script beside this file. `slug`
@@ -319,6 +319,39 @@ check::_prompted() {
     | jq -r '.hookSpecificOutput.sessionTitle // empty'
 }
 
+#@/private
+ # Run `/auto-title /stub` in a session and print the title it set.
+ #
+ # The stub handler prints the house title's fields, as a replayed
+ # skill would. The session's transcript is the one check::_branch
+ # left, or the parent's.
+ #
+ # @operand <dir>          The directory check::_branch ran under
+ # @operand <session>      The session id
+ # @operand <title>        The session's title when the prompt arrives
+ #
+ # @stdout                 The title the hook set, or nothing
+ ##
+check::_retitled() {
+  local dir="${1}" session="${2}" title="${3}"
+
+  printf '#!/usr/bin/env bash\nprintf %s\n' \
+    "'{\"issue\":\"EX-1337\",\"slug\":\"fix-overtime-drop\",\"verb\":\"implement\"}'" \
+    > "${dir}/stub"
+  chmod +x "${dir}/stub"
+  mkdir -p "${dir}/data/sessions"
+  jq -n --arg run "${dir}/stub" '{disabled: false, problems: [],
+    rules: [{plugin: "p", skill: "stub", run: $run,
+             patterns: ["^/stub([[:space:]]|$)"]}]}' \
+    > "${dir}/data/sessions/${session}.json"
+  jq -nc --arg session "${session}" --arg title "${title}" \
+    --arg transcript "${dir}/${session}.jsonl" \
+    '{session_id: $session, cwd: "/", session_title: $title,
+      transcript_path: $transcript, prompt: "/auto-title /stub"}' \
+    | CLAUDE_PLUGIN_DATA="${dir}/data" "${CHECK_SCRIPT}" prompt \
+    | jq -r '.hookSpecificOutput.sessionTitle // empty'
+}
+
 #@/subcommand branch
  # Feed `index` the session start of a `/branch` and read the title.
  #
@@ -328,7 +361,9 @@ check::_prompted() {
  # with them, named for the pending title of a branch not yet
  # prompted; one named on the prompt is left alone; so is one whose
  # session had no title; the branch's first prompt sets the pending
- # title; and a branch renamed before that prompt keeps its name.
+ # title; a branch renamed before that prompt keeps its name; and
+ # `/auto-title` in a branch keeps the session's mark, takes the next
+ # one where the session has none, and adds none outside a branch.
  #
  # @stdout                 One line per case
  #
@@ -379,6 +414,18 @@ check::branch() {
     "$(check::_prompted "${tmp}" b1 "/make-it-so EX-1337 (Branch)")"
   check::_expect "branch: a rename before the first prompt is kept" "" \
     "$(check::_prompted "${tmp}" b2 "renamed by hand")"
+
+  check::_expect "branch: /auto-title keeps the session's mark" \
+    "${head} · branch-3-implement" \
+    "$(check::_retitled "${tmp}" b3 "/make-it-so EX-1337 (Branch)")"
+  check::_expect "branch: /auto-title again changes nothing" \
+    "${head} · branch-3-implement" \
+    "$(check::_retitled "${tmp}" b3 "${head} · branch-3-implement")"
+  check::_expect "branch: /auto-title marks a branch named by hand" \
+    "${head} · branch-4-implement" \
+    "$(check::_retitled "${tmp}" b4 "my typed name")"
+  check::_expect "branch: /auto-title adds no mark outside a branch" \
+    "${title}" "$(check::_retitled "${tmp}" parent "anything")"
 
   rm -rf "${tmp}"
   (( CHECK_FAILED == 0 ))
