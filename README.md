@@ -106,7 +106,12 @@ session.
 check-in, and `/work:standup` gives `standup → 2026-11-06`, the
 reference day. An unknown field is dropped
 (`dedupe-vendor-imports · plan`, `review → <repo>#<n>`). A name set with
-`/rename` is never overwritten. To name a session after the fact, run
+`/rename` is never overwritten. A session made with `/branch` takes the
+title of the session it came from, as
+`ABC-123 · timecard-sync-drops-overtime · implement (Branch)`, in place
+of Claude Code's name for it (the first prompt); it shows at once and
+is saved by the branch's first prompt. `/branch <name>` keeps the name
+you typed. To name a session after the fact, run
 `/auto-title`: it replays the last skill invoked in the session, or the
 one you give it (`/auto-title /pr:review 3442`), and sets the title even
 if one exists. `/auto-title status` shows the handlers found at the last

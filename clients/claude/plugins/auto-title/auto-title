@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     auto-title — Name a session after the skill that starts it
-#?/version  1.5.0
+#?/version  1.6.0
 #?/synopsis auto-title {index|prompt|status|slug <text...>}
 #?/description
  # Hook script for the auto-title plugin. `index` runs at SessionStart:
@@ -12,6 +12,15 @@
  # the typed prompt against that index and, on a hit, runs the handler
  # and sets the session title from its output. `status` prints the
  # newest index for a human.
+ #
+ # `index` also names a branch. `/branch` starts a new session, which
+ # Claude Code names after the conversation's first prompt, so the
+ # branch of `EX-1337 · fix-sync · implement` would read
+ # `/make-it-so EX-1337 (Branch)`. When the session it was branched
+ # from has a title, the branch gets that title with the `(Branch)`
+ # suffix instead: `index` works it out and shows it, and the branch's
+ # first prompt, through `prompt`, makes it stick. See
+ # auto_title::_branch_title.
  #
  # A handler is the whole registration. It gets the UserPromptSubmit
  # payload on stdin, runs in the session's working directory, and prints
@@ -54,6 +63,10 @@ set -uo pipefail
 readonly HANDLER="auto-title"
 readonly INDEX_DAYS=7
 readonly TITLE_MAX=80
+
+# The suffix Claude Code ends an unnamed branch's title with, as a
+# regex: `(Branch)`, or `(Branch 2)` and up when the name is taken.
+readonly BRANCH_SUFFIX=' \(Branch( [0-9]+)?\)$'
 
 # The slug rules' two knobs. A name keeps at most SLUG_WORDS words once
 # the stopwords are gone; an outline prefix ("A.", "Part 1:") stays in
@@ -279,6 +292,110 @@ auto_title::_write_index() {
       plugins: $plugins, rules: $rules}' > "${path}"
 }
 
+#@/private
+ # Print the title for a session made by `/branch`, or nothing.
+ #
+ # Claude Code names an unnamed branch `<first prompt> (Branch)` and
+ # drops the title of the session it came from. This gives the branch
+ # that title back, suffix kept. Nothing is printed, and Claude Code's
+ # name stands, when the branch was named on the prompt (`/branch
+ # <name>`, seen as a title without the suffix) or when the session it
+ # came from has no title of its own.
+ #
+ # The payload doesn't name that session, so it is read from the
+ # branch's transcript: every entry copied into it carries a
+ # `forkedFrom.sessionId`, and the transcript of that id sits beside
+ # it, holding its titles as `custom-title` entries, newest last. Both
+ # are read with grep, since a transcript can run to many megabytes.
+ # A branch that has had no prompt yet holds only Claude Code's name
+ # there, so its pending title (see auto_title::index) is looked at
+ # first, and a branch of it is named for the same session.
+ #
+ # Claude Code numbers its own names (`(Branch 2)`) so two branches
+ # don't share one, but it numbers the name it gave, not this one. So
+ # the number comes from a counter per base title, the title without a
+ # branch suffix, under ${CLAUDE_PLUGIN_DATA}/branches: every branch of
+ # `T`, and every branch of a branch of it, takes the next number.
+ # The counters are a few bytes each and are never pruned, because a
+ # pruned one would hand out a number already in the session list.
+ # Without the data directory or a hasher every branch is `(Branch)`.
+ #
+ # @env     CLAUDE_PLUGIN_DATA  Holds the counters
+ #
+ # @operand <payload>      SessionStart payload whose source is `fork`
+ #
+ # @reads   The branch's transcript and the one it was branched from
+ # @reads   $CLAUDE_PLUGIN_DATA/pending/<parent>.json
+ # @writes  $CLAUDE_PLUGIN_DATA/branches/<hash>  The base title's count
+ #
+ # @stdout                 The title, or nothing to leave the name alone
+ ##
+auto_title::_branch_title() {
+  local payload="${1}" current transcript parent base key file="" count=0
+
+  current="$(jq -r '.session_title // empty' <<< "${payload}")"
+  [[ "${current}" =~ ${BRANCH_SUFFIX} ]] || return 0
+  transcript="$(jq -r '.transcript_path // empty' <<< "${payload}")"
+  [[ -n "${transcript}" && -r "${transcript}" ]] || return 0
+
+  parent="$(grep -m 1 -o '"forkedFrom":{"sessionId":"[^"]*"' "${transcript}" \
+    2>/dev/null)"
+  parent="${parent%\"}"
+  parent="${parent##*\"}"
+  [[ -n "${parent}" ]] || return 0
+
+  base="$(jq -r '.title // empty' \
+    "${CLAUDE_PLUGIN_DATA:-}/pending/${parent}.json" 2>/dev/null)"
+  [[ -n "${base}" ]] || base="$(grep '"type":"custom-title"' \
+    "${transcript%/*}/${parent}.jsonl" 2>/dev/null \
+    | tail -n 1 | jq -r '.customTitle // empty' 2>/dev/null)"
+  [[ "${base}" =~ ${BRANCH_SUFFIX} ]] \
+    && base="${base%"${BASH_REMATCH[0]}"}"
+  [[ -n "${base}" ]] || return 0
+
+  if [[ -n "${CLAUDE_PLUGIN_DATA:-}" ]]; then
+    key="$(auto_title::_hash "${base}")"
+    [[ -n "${key}" ]] && file="${CLAUDE_PLUGIN_DATA}/branches/${key}"
+  fi
+  if [[ -n "${file}" ]]; then
+    [[ -r "${file}" ]] && count="$(< "${file}")"
+    [[ "${count}" =~ ^[0-9]+$ ]] || count=0
+    mkdir -p "${file%/*}" 2>/dev/null \
+      && printf '%s\n' "$(( count + 1 ))" > "${file}" 2>/dev/null
+  fi
+
+  if (( count > 0 )); then
+    printf '%s (Branch %s)' "${base}" "$(( count + 1 ))"
+  else
+    printf '%s (Branch)' "${base}"
+  fi
+}
+
+#@/private
+ # Print a branch's pending title if it still applies, and clear it.
+ #
+ # It applies while the session still carries the name Claude Code
+ # gave the branch. Any other title means the branch was renamed
+ # since, by hand or by `/auto-title`, and that name stands.
+ #
+ # @operand <file>         The session's pending file
+ # @operand <payload>      UserPromptSubmit payload
+ #
+ # @writes  <file>         Removed
+ #
+ # @stdout                 The title, or nothing
+ ##
+auto_title::_pending_title() {
+  local file="${1}" payload="${2}" given title
+
+  given="$(jq -r '.given // empty' "${file}" 2>/dev/null)"
+  title="$(jq -r '.title // empty' "${file}" 2>/dev/null)"
+  rm -f "${file}"
+  [[ -n "${title}" ]] || return 0
+  [[ "$(jq -r '.session_title // empty' <<< "${payload}")" == "${given}" ]] \
+    && printf '%s' "${title}"
+}
+
 #@/subcommand index
  # Build this session's index of title handlers.
  #
@@ -291,14 +408,25 @@ auto_title::_write_index() {
  # so once, prefixed DISABLED because systemMessage renders as a muted
  # info line. Success is silent.
  #
+ # A session started by `/branch` (source `fork`) is also given its
+ # title here, by auto_title::_branch_title, whatever the index's
+ # health: naming a branch needs none of it. A title set at session
+ # start shows at once but is not saved (Claude Code 2.1.330: it is
+ # gone from the next prompt's payload and from the transcript), so it
+ # is also left in a pending file, beside the name Claude Code gave,
+ # for the session's first prompt to set for good. A branch that never
+ # gets a prompt keeps Claude Code's name in the session list.
+ #
  # @env     CLAUDE_PLUGIN_ROOT  This plugin's directory
  # @env     CLAUDE_PLUGIN_DATA  Persistent data directory for the index
  #
  # @stdin                  SessionStart hook payload
  #
  # @writes  $CLAUDE_PLUGIN_DATA/sessions/<session_id>.json
+ # @writes  $CLAUDE_PLUGIN_DATA/pending/<session_id>.json  For a branch
  #
- # @stdout                 Hook JSON on a problem or an empty index
+ # @stdout                 Hook JSON on a problem, an empty index, or a
+ #                         branch to name
  #
  # @exit    0              Always, so a failure here never blocks a session
  ##
@@ -306,6 +434,7 @@ auto_title::index() {
   local payload session_id cwd data_dir self_root self_real list
   local id scope enabled project root real plugin dir
   local seen="" found_self=0 self_ok=0 plugins=0 problems="" rules="" text
+  local message="" title=""
 
   payload="$(cat)"
   data_dir="${CLAUDE_PLUGIN_DATA:-}"
@@ -387,15 +516,29 @@ auto_title::index() {
       "${session_id}" "${cwd}" "${plugins}" "${problems}" "${rules}" \
       || problems+=$'\n'"the index could not be written"
     problems="${problems#$'\n'}"
-    find "${data_dir}/sessions" -name '*.json' -mtime +"${INDEX_DAYS}" \
-      -delete 2>/dev/null
+    find "${data_dir}/sessions" "${data_dir}/pending" -name '*.json' \
+      -mtime +"${INDEX_DAYS}" -delete 2>/dev/null
   fi
 
   if [[ -n "${problems}" ]]; then
-    auto_title::_message "auto-title: DISABLED — ${problems//$'\n'/; }"
+    message="auto-title: DISABLED — ${problems//$'\n'/; }"
   elif [[ -z "${rules}" ]]; then
-    auto_title::_message "auto-title: no skill registers a title handler among the ${plugins} plugins enabled here"
+    message="auto-title: no skill registers a title handler among the ${plugins} plugins enabled here"
   fi
+
+  [[ "$(jq -r '.source // empty' <<< "${payload}")" == "fork" ]] \
+    && title="$(auto_title::_branch_title "${payload}")"
+  if [[ -n "${title}" && -n "${data_dir}" && -n "${session_id}" ]] \
+      && mkdir -p "${data_dir}/pending" 2>/dev/null; then
+    jq -c --arg title "${title}" '{given: .session_title, title: $title}' \
+      <<< "${payload}" > "${data_dir}/pending/${session_id}.json" 2>/dev/null
+  fi
+
+  [[ -n "${message}" || -n "${title}" ]] || return 0
+  jq -nc --arg message "${message}" --arg title "${title}" '
+    (if $message != "" then {systemMessage: $message} else {} end)
+    + (if $title != "" then {hookSpecificOutput: {
+         hookEventName: "SessionStart", sessionTitle: $title}} else {} end)'
 }
 
 #@/private
@@ -718,11 +861,16 @@ auto_title::_invocations() {
  # additionalContext so it can report it. `/auto-title status` is left
  # to the skill.
  #
+ # A branch's first prompt, whatever it says, sets the title that
+ # auto_title::index left pending for it; see there. `/auto-title`
+ # passes that by and names the session its own way.
+ #
  # @env     CLAUDE_PLUGIN_DATA  Persistent data directory holding the index
  #
  # @stdin                  UserPromptSubmit hook payload
  #
  # @reads   $CLAUDE_PLUGIN_DATA/sessions/<session_id>.json
+ # @reads   $CLAUDE_PLUGIN_DATA/pending/<session_id>.json
  # @reads   The transcript named in the payload, for a bare /auto-title
  #
  # @stdout                 Hook JSON setting the title, or nothing
@@ -738,7 +886,8 @@ auto_title::prompt() {
   payload="$(cat)"
 
   prompt="$(jq -r '.prompt // empty' <<< "${payload}")"
-  [[ "${prompt}" == /* ]] || return 0
+  session_id="$(jq -r '.session_id // empty' <<< "${payload}")"
+  data_dir="${CLAUDE_PLUGIN_DATA:-}"
 
   if [[ "${prompt}" =~ ^/auto-title(:auto-title)?([[:space:]]+(.*))?$ ]]; then
     explicit=1
@@ -746,12 +895,21 @@ auto_title::prompt() {
     args="${args%"${args##*[![:space:]]}"}"
     [[ "${args}" == "status" ]] && return 0
   else
+    if [[ -n "${data_dir}" && -n "${session_id}" \
+        && -f "${data_dir}/pending/${session_id}.json" ]]; then
+      title="$(auto_title::_pending_title \
+        "${data_dir}/pending/${session_id}.json" "${payload}")"
+      if [[ -n "${title}" ]]; then
+        jq -nc --arg title "${title}" '{hookSpecificOutput: {
+          hookEventName: "UserPromptSubmit", sessionTitle: $title}}'
+        return 0
+      fi
+    fi
+    [[ "${prompt}" == /* ]] || return 0
     session_title="$(jq -r '.session_title // empty' <<< "${payload}")"
     [[ -z "${session_title}" ]] || return 0
   fi
 
-  session_id="$(jq -r '.session_id // empty' <<< "${payload}")"
-  data_dir="${CLAUDE_PLUGIN_DATA:-}"
   [[ -n "${data_dir}" && -n "${session_id}" ]] || return 0
   index="${data_dir}/sessions/${session_id}.json"
 

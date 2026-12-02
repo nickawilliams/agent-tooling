@@ -930,7 +930,8 @@ reads only that file: no enumeration per prompt, and a `claude` spawn
 only for a slug cache miss (above).
 It exits at once when the payload carries `session_title`, which is
 present only once a title exists, so a `/rename` is never overwritten
-and a session is titled at most once.
+and a session is titled at most once. A branch's first prompt is
+checked for a pending title before that (see Branches).
 
 **Naming after the fact** (2026-11-06). The model can't rename a
 session, but the `UserPromptSubmit` hook can on any prompt, and it
@@ -948,6 +949,53 @@ health report moved to `/auto-title status`, which the hook leaves
 alone. Only a live session can be named this way: the title lives in
 its transcript, and the hook runs inside it, so an old session is
 `claude --resume`d first.
+
+**Branches** (2026-12-02). `/branch` starts a new session, and Claude
+Code names it for the conversation's first prompt, not for the session
+it came from: the branch of `EX-1337 · fix-sync · implement` read
+`/make-it-so EX-1337 (Branch)`, and because that is a title, nothing
+renamed it. Now the branch takes the title of the session it was
+branched from, suffix kept: `EX-1337 · fix-sync · implement (Branch)`.
+Any title is carried, one from `/rename` included, since the branch's
+default name is nobody's choice. Left alone: a branch named on the
+prompt (`/branch <name>`, seen as a title without the suffix), and a
+branch of a session that has no title. Facts behind the design, tested
+on 2.1.330 by logging hook payloads:
+
+- `/branch` fires `SessionStart` with `source: "fork"`, a new
+  `session_id`, and `session_title` holding the name Claude Code gave.
+  `UserPromptSubmit` doesn't fire for `/branch` itself. `index` runs
+  as at any session start, so handlers and `/auto-title` work in a
+  branch with no change, and a bare `/auto-title` finds the copied
+  invocations in the branch's transcript.
+- The payload doesn't name the session branched from. Every entry
+  copied into the branch's transcript carries `forkedFrom.sessionId`,
+  and that session's transcript sits beside it with its titles as
+  `custom-title` entries, so both are read with grep.
+- `SessionStart` accepts `sessionTitle`, and the title shows at once,
+  but it isn't saved: the next prompt's payload and the transcript
+  still carry Claude Code's name. A title from `UserPromptSubmit` is
+  saved. So `index` shows the title and leaves it in
+  `${CLAUDE_PLUGIN_DATA}/pending/<session_id>.json` beside the name
+  Claude Code gave, and the branch's first prompt, whatever it says,
+  sets it for good, unless the title has changed since, which means a
+  `/rename` or an `/auto-title` got there first. A branch that never
+  gets a prompt keeps Claude Code's name in the session list. Should
+  Claude Code start saving a `SessionStart` title, the pending step
+  becomes a no-op and can go.
+- Claude Code numbers its names (`(Branch 2)`) to keep them apart, but
+  it numbers the name it gave, and once branches are renamed it sees
+  no clash. The number comes instead from a counter per base title
+  (the title without a branch suffix) under
+  `${CLAUDE_PLUGIN_DATA}/branches/<hash>`, so every branch of a
+  session, and every branch of one of its branches, takes the next
+  number. A branch of a branch is therefore `… (Branch 2)`, not
+  `… (Branch) (Branch)`. The counters are never swept: a swept one
+  would hand out a number already in the session list.
+
+`claude --resume <id> --fork-session` has the same `source` and was
+not tested; it is renamed only if Claude Code gives it a `(Branch)`
+name. `check branch` runs the cases over stub transcripts.
 
 **Failing loudly.** The cache layout and `installed_plugins.json` aren't
 documented as stable, so nothing globs them. The enumeration is still an

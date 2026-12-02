@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 #?/name     check — Exercise the slug rules and the title format
-#?/version  1.1.0
-#?/synopsis check [slug|format|override|cache|model]
+#?/version  1.2.0
+#?/synopsis check [slug|format|override|cache|branch|model]
 #?/description
  # Table-driven checks for the plugin script beside this file. `slug`
  # runs the fallback slug rule over known titles, `format` feeds
@@ -10,8 +10,10 @@
  # typed `--slug` through the work plugin's resolver, found beside this
  # plugin in a checkout, and `cache` runs the model slug path against
  # a stub `claude` on PATH: the lookup, the answer check, the cache,
- # the budget, and the hook path, with no API call. Bare `check` runs
- # those four with the model off, so they are deterministic. `model`
+ # the budget, and the hook path, with no API call. `branch` feeds
+ # `index` the session start of a `/branch` over stub transcripts and
+ # reads the branch's title back. Bare `check` runs those five with the
+ # model off, so they are deterministic. `model`
  # makes one real call and checks its shape and the cache hit; it needs
  # a login and is run on its own. There is no harness in the repo yet,
  # so this runs by hand.
@@ -269,6 +271,107 @@ check::cache() {
   (( CHECK_FAILED == 0 ))
 }
 
+#@/private
+ # Run `index` for a branch over stub transcripts and print its title.
+ #
+ # Writes the transcript of a session branched from `parent` in the
+ # given directory, then feeds `index` a `fork` session start for it.
+ # CLAUDE_PLUGIN_ROOT is left unset, so the index is disabled before
+ # it would list plugins and the check stays offline; a branch is
+ # named all the same.
+ #
+ # @operand <dir>          Holds the transcripts and the plugin data
+ # @operand <session>      The branch's session id
+ # @operand <parent>       The id of the session it was branched from
+ # @operand <title>        The title Claude Code gave the branch
+ #
+ # @stdout                 The title the hook set, or nothing
+ ##
+check::_branch() {
+  local dir="${1}" session="${2}" parent="${3}" title="${4}"
+
+  jq -nc --arg parent "${parent}" \
+    '{type: "user", forkedFrom: {sessionId: $parent, messageUuid: "m"}}' \
+    > "${dir}/${session}.jsonl"
+  jq -nc --arg session "${session}" --arg title "${title}" \
+    --arg transcript "${dir}/${session}.jsonl" \
+    '{session_id: $session, source: "fork", cwd: "/",
+      session_title: $title, transcript_path: $transcript}' \
+    | env -u CLAUDE_PLUGIN_ROOT CLAUDE_PLUGIN_DATA="${dir}/data" \
+        "${CHECK_SCRIPT}" index \
+    | jq -r '.hookSpecificOutput.sessionTitle // empty'
+}
+
+#@/private
+ # Send a branch a plain prompt and print the title the hook set.
+ #
+ # @operand <dir>          The directory check::_branch ran under
+ # @operand <session>      The branch's session id
+ # @operand <title>        The session's title when the prompt arrives
+ #
+ # @stdout                 The title the hook set, or nothing
+ ##
+check::_prompted() {
+  jq -nc --arg session "${2}" --arg title "${3}" \
+    '{session_id: $session, cwd: "/", session_title: $title,
+      prompt: "carry on"}' \
+    | CLAUDE_PLUGIN_DATA="${1}/data" "${CHECK_SCRIPT}" prompt \
+    | jq -r '.hookSpecificOutput.sessionTitle // empty'
+}
+
+#@/subcommand branch
+ # Feed `index` the session start of a `/branch` and read the title.
+ #
+ # One directory holds the transcripts and the branch counters across
+ # the cases, in this order: a branch takes the title of the session
+ # it came from; a second one is numbered; a branch of a branch counts
+ # with them, named for the pending title of a branch not yet
+ # prompted; one named on the prompt is left alone; so is one whose
+ # session had no title; the branch's first prompt sets the pending
+ # title; and a branch renamed before that prompt keeps its name.
+ #
+ # @stdout                 One line per case
+ #
+ # @exit    0              Every case matched
+ # @exit    1              A case failed
+ ##
+check::branch() {
+  local tmp title="EX-1337 · fix-overtime-drop · implement"
+
+  tmp="$(mktemp -d)"
+  jq -nc --arg title "${title}" \
+    '{type: "custom-title", customTitle: "an earlier name"},
+     {type: "custom-title", customTitle: $title}' > "${tmp}/parent.jsonl"
+  jq -nc '{type: "ai-title", aiTitle: "Untitled"}' > "${tmp}/plain.jsonl"
+
+  check::_expect "branch: takes the session's title" "${title} (Branch)" \
+    "$(check::_branch "${tmp}" b1 parent "/make-it-so EX-1337 (Branch)")"
+  check::_expect "branch: a second one is numbered" "${title} (Branch 2)" \
+    "$(check::_branch "${tmp}" b2 parent "/make-it-so EX-1337 (Branch 2)")"
+
+  jq -nc '{type: "custom-title", customTitle: "/make-it-so EX-1337 (Branch)"}' \
+    >> "${tmp}/b1.jsonl"
+  check::_expect "branch: a branch of a branch counts on" \
+    "${title} (Branch 3)" \
+    "$(check::_branch "${tmp}" b3 b1 "/make-it-so EX-1337 (Branch)")"
+
+  check::_expect "branch: a name typed on /branch is kept" "" \
+    "$(check::_branch "${tmp}" b4 parent "my typed name")"
+  check::_expect "branch: an untitled session's branch is left alone" "" \
+    "$(check::_branch "${tmp}" b5 plain "say hi (Branch)")"
+
+  check::_expect "branch: its first prompt sets the title" \
+    "${title} (Branch)" "$(check::_prompted "${tmp}" b1 \
+      "/make-it-so EX-1337 (Branch)")"
+  check::_expect "branch: the title is set once" "" \
+    "$(check::_prompted "${tmp}" b1 "/make-it-so EX-1337 (Branch)")"
+  check::_expect "branch: a rename before the first prompt is kept" "" \
+    "$(check::_prompted "${tmp}" b2 "renamed by hand")"
+
+  rm -rf "${tmp}"
+  (( CHECK_FAILED == 0 ))
+}
+
 #@/subcommand model
  # Make one real model call and check its shape and the cache hit.
  #
@@ -314,6 +417,7 @@ check() {
   check::format
   check::override
   check::cache
+  check::branch
   if (( CHECK_FAILED > 0 )); then
     printf '%d check(s) failed\n' "${CHECK_FAILED}" >&2
     return 1

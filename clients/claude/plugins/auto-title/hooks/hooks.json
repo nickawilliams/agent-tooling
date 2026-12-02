@@ -1,5 +1,5 @@
 {
-  "description": "At session start, indexes the skills of every enabled plugin that ship an auto-title handler. On each prompt that invokes one, runs the handler and sets the session title from its output. Silent unless something is wrong.",
+  "description": "At session start, indexes the skills of every enabled plugin that ship an auto-title handler. On each prompt that invokes one, runs the handler and sets the session title from its output. A session made with /branch takes the title of the session it came from, set by its first prompt. Silent unless something is wrong.",
   "hooks": {
     "SessionStart": [
       {

@@ -62,3 +62,10 @@ The skill then answers to both `/<plugin>:<skill>` and bare `/<skill>`;
 no pattern is written. The new handler is picked up at the next session
 start. An existing title, whether from `/rename` or an earlier handler,
 is never overwritten.
+
+If the user asks about a branch's name: a session made with `/branch`
+takes the title of the session it came from, with `(Branch)` or
+`(Branch <n>)` after it, in place of the first-prompt name Claude Code
+gives. The title shows at once and is saved by the branch's first
+prompt. `/branch <name>` keeps the typed name, and a branch of an
+untitled session keeps Claude Code's.
