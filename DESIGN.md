@@ -1107,3 +1107,16 @@ only on `/ot`, asking the dock for a width that fits its longest row
 (32 to 64 columns). A mod can request a pane's width, and its height
 when inline, but not which side it docks on or whether it docks at all;
 a width the person dragged wins over the request.
+
+**One place at a time** (2026-12-01). With the pane open, the list
+showed three times: in the pane, in the band, and in the transcript row
+`/ot` printed. Now each view yields to the fuller one. `/ot` prints
+nothing when the pane was placed and prints the list only where it
+wasn't (a narrow terminal, a surface without panes); `/ot all` shows
+closed threads in the pane instead of the transcript; and the band
+drops its thread rows while the pane is open, tracked through
+`$.ui.open`'s `isPlaced` and the `ui.close` event. `/ot <n>` still
+prints, since nothing else shows a thread's context and history. One
+known gap: a pane the engine drops on its own (`unload`) raises no
+event the plugin hears, so the band can stay on its summary line until
+the next `/ot`.

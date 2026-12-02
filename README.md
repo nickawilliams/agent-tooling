@@ -122,8 +122,10 @@ beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
 closed. A band above the prompt is the standing view: a summary line
 and up to five open threads, one row each. The full register is in a
-pane that opens only on `/ot`. `/ot` lists it, `/ot <n>` shows one thread with its history, and
-`/ot all` includes closed ones. It replaced the "Open Threads" section of
+pane that opens only on `/ot`; while it is open the band keeps to its
+summary line, and `/ot` prints the list in the transcript only where no
+pane can be placed. `/ot` opens the pane, `/ot all` adds closed threads to it, and
+`/ot <n>` prints one thread with its context and history. It replaced the "Open Threads" section of
 the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that
 was already running picks it up on `/reload-plugins`. Check the plugin

@@ -34,6 +34,11 @@ const held = atom({ plugin: 'open-threads', key: 'registry' } as const, null, {
   shape: 'registry-2',
 })
 
+const view = atom({ plugin: 'open-threads', key: 'view' } as const, {
+  isPaneOpen: false,
+  withClosed: false,
+})
+
 type Dollar = EngineInterface
 
 const storeKey = (sessionId: string): string => `registry:${sessionId}`
@@ -53,18 +58,25 @@ const PANE_MAX_COLUMNS = 64
 // the dock grants within its own bounds unless the person has sized it.
 // A surface that can't place it, or a host with no panes at all, must not
 // fail the hook that asked.
-const showPane = ($: Dollar, registry: Registry): void => {
+const showPane = async (
+  $: Dollar,
+  registry: Registry,
+  withClosed: boolean,
+): Promise<boolean> => {
   const longest = registry.threads
-    .filter(thread => thread.state !== 'closed')
+    .filter(thread => withClosed || thread.state !== 'closed')
     .reduce((most, thread) => Math.max(most, paneRow(thread).length), 0)
   const columns = Math.min(
     PANE_MAX_COLUMNS,
     Math.max(PANE_MIN_COLUMNS, longest),
   )
-
-  void $.ui
+  const isPlaced = await $.ui
     .open({ id: PANE, title: 'Open Threads', columns })
-    .catch(() => undefined)
+    .then(opened => opened.isPlaced)
+    .catch(() => false)
+  await update($, view, () => ({ isPaneOpen: isPlaced, withClosed }))
+
+  return isPlaced
 }
 
 // Session ids whose missing register has already been looked for in the
@@ -343,21 +355,38 @@ export const register: Register = on => {
       }
     }
 
-    showPane($, registry)
+    // The pane shows the list, so the transcript repeats it only where no
+    // pane could be placed: a narrow terminal, or a surface without panes.
+    const withClosed = args === 'all'
+
+    if (await showPane($, registry, withClosed)) {
+      return {}
+    }
 
     return {
-      text: listing(registry, now, args === 'all'),
+      text: listing(registry, now, withClosed),
       isTextDisplayOnly: true,
     }
+  })
+
+  on('ui.close', { id: PANE }, async ($, e, next) => {
+    await update($, view, shown => ({ ...shown, isPaneOpen: false }))
+
+    return next(e)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const registry = await read($, held)
+    const { withClosed } = await read($, view)
     const groups = [
       ['Open', registry === null ? [] : byState(registry, 'open')],
       ['Waiting', registry === null ? [] : byState(registry, 'waiting')],
       ['Parked', registry === null ? [] : byState(registry, 'parked')],
+      [
+        'Closed',
+        registry === null || !withClosed ? [] : byState(registry, 'closed'),
+      ],
     ] as const
     const shown = groups.filter(([, threads]) => threads.length > 0)
 
@@ -374,7 +403,10 @@ export const register: Register = on => {
             ))}
           </Box>
         ))}
-        <Text dimColor>/ot {'<n>'} for one thread, /ot all for closed</Text>
+        <Text dimColor>
+          /ot {'<n>'} for one thread, {withClosed ? '/ot' : '/ot all'} to{' '}
+          {withClosed ? 'hide' : 'show'} closed
+        </Text>
       </Box>
     )
   })
@@ -400,14 +432,19 @@ export const register: Register = on => {
 
     // One row per open thread under the summary, cut to the band's width so
     // each stays a single row; the rest are counted, and `/ot` shows them.
-    const room = Math.max(0, Math.min(BAND_THREADS, e.props.maxRows - 2))
+    // While the pane is open it lists them, and the band keeps to its summary.
+    const { isPaneOpen } = await read($, view)
+    const room = isPaneOpen
+      ? 0
+      : Math.max(0, Math.min(BAND_THREADS, e.props.maxRows - 2))
     const listed = open.slice(0, room)
     const more = open.length - listed.length
 
     return (
       <Box flexDirection="column">
         <Text dimColor>
-          Open Threads: {summary} · /ot{more > 0 ? ` (${more} more open)` : ''}
+          Open Threads: {summary} · /ot
+          {more > 0 && !isPaneOpen ? ` (${more} more open)` : ''}
         </Text>
         {listed.map(thread => (
           <Text>{fitted(paneRow(thread), e.props.bodyColumns)}</Text>

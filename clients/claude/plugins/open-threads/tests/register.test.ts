@@ -346,3 +346,63 @@ test('a band row is cut to the width it has', () => {
   expect(fitted('OT7 short', 20)).toBe('OT7 short')
   expect(fitted('OT7 a long thread text', 10)).toBe('OT7 a lon…')
 })
+
+test('/ot prints the list only where no pane shows it', async ($, on) => {
+  const stored = applyOps(
+    emptyRegistry('session-d', 0),
+    [
+      { action: 'open', text: 'Still open.' },
+      { action: 'open', text: 'Done.' },
+      { action: 'close', handle: 2, reason: 'done' },
+    ],
+    1,
+  ).registry
+  mock.store(on, { 'registry:session-d': stored })
+  mock.clock(on, { now: 2_000 })
+  let isPlaced = true
+  on('session.id', () => ({ value: 'session-d' }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
+  on('command.register', () => ({ value: { command: 'ot' } }))
+  on('ui.open', () => ({
+    value: isPlaced ? { isPlaced } : { isPlaced, reason: 'narrow' },
+  }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const run = (args: string) =>
+    $.command.run({
+      command: 'ot',
+      args,
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: true, columns: 200 },
+    })
+
+  expect((await run('all')).text).toBeUndefined()
+
+  const pane = await $.ui.mount({
+    plugin: 'open-threads',
+    component: 'Pane',
+    requestId: 'open-threads',
+    surface: 'terminal',
+    props: {
+      title: 'Open Threads',
+      isFocused: false,
+      bodyColumns: 40,
+      placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 },
+      view: {},
+    },
+  })
+
+  expect((await pane.find({ type: 'Text', text: /^OT2/ }))?.text).toBe(
+    'OT2 Done. [done]',
+  )
+  await pane.unmount()
+
+  // One thread is always printed: nothing else shows its context and history.
+  expect((await run('1')).text).toContain('`OT1` — Still open.')
+
+  isPlaced = false
+  expect((await run('')).text).toContain('`OT1` — Still open.')
+})

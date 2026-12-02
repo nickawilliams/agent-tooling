@@ -31,8 +31,11 @@ export type Registry = {
   updatedAt: number
 }
 
+/** What the pane is showing, so the band and `/ot` don't repeat it. */
+export type View = { isPaneOpen: boolean; withClosed: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
-    'open-threads': { registry: Shaped<Registry | null> }
+    'open-threads': { registry: Shaped<Registry | null>; view: View }
   }
 }
