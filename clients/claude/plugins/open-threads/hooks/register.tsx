@@ -406,9 +406,12 @@ export const register: Register = on => {
     const room = e.props.bodyColumns - ROW_INDENT - gutter - ROW_DASH.length
     const indent = ' '.repeat(ROW_INDENT)
 
-    // A blank row above sets the band apart from the transcript's last line.
+    // A rule across the top sets the band apart from the transcript's last
+    // line, as the `---` did above the reply block. A Box border has no
+    // top-only form, so the rule is a row of its own.
     return (
-      <Box flexDirection="column" paddingTop={1}>
+      <Box flexDirection="column">
+        <Text dimColor>{'─'.repeat(Math.max(1, e.props.bodyColumns))}</Text>
         <Text dimColor>
           Open Threads: {summary === '' ? 'none open' : summary}
           {isDefault ? '' : ` · showing ${filter.join(', ')}`} · /ot
