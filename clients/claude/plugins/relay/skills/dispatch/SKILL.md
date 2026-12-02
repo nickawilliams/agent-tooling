@@ -34,9 +34,15 @@ This must cost less than typing the prompt by hand. That is the entire
 reason it exists.
 
 **Do not explore.** No file reads, no searches, no test runs, no
-verification passes. Write from what is already in the conversation. At
-most one cheap state probe (`git branch --show-current`) if a branch name
-belongs in the output. If you find yourself wanting to check something
+verification passes. Write from what is already in the conversation. The
+one exception is a single cheap state probe for the frontmatter, which
+can't come from the conversation:
+
+```bash
+git branch --show-current; echo "${CLAUDE_CODE_SESSION_ID:-unknown}"
+```
+
+If you find yourself wanting to check something
 before writing it, don't: write it down as unverified and move on. The
 destination session will verify it far more cheaply than you can from
 here.
@@ -149,11 +155,17 @@ summary: <one line, lowercase, no trailing period>
 from: <source repo path>
 from-branch: <branch, omit if not a repo>
 at: <ISO 8601 timestamp>
-session: <$CLAUDE_SESSION_ID, or "unknown">
+session: <session id from the probe, or "unknown">
 ---
 
 <body>
 ```
+
+`session` is the destination's way back to this conversation: `pickup`
+uses it to find this session's transcript, and to message this session
+directly while it is still running. Take it from the probe's output, never
+from memory or a guess. A wrong id is worse than `unknown`, which at least
+sends `pickup` looking.
 
 `summary` is read by the arrival hook, so keep it to one line and make it
 read as the task ("design a real auth layer, current one is ad-hoc"), not

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 
 #?/name     dispatches — List work dispatched to a repo for a later session
-#?/version  1.0.0
-#?/synopsis dispatches [count|hook]
+#?/version  1.1.0
+#?/synopsis dispatches [count|hook|origin <file>]
 #?/description
  # Reads the pending dispatch queue written by the `dispatch` skill and
  # renders it. The default mode prints a human-readable list, costing no
  # model round trip when run directly. The `hook` mode emits SessionStart
- # hook JSON instead.
+ # hook JSON instead, and `origin` reports how to reach the session that
+ # wrote a dispatch.
  #
  # Ships inside the `relay` plugin's `pickup` skill, not on $PATH, so the
  # skill and the code its SessionStart hook runs move together; the hook in
@@ -23,6 +24,7 @@ set -euo pipefail
 
 readonly DISPATCH_SUBDIR=".claude/dispatches"
 readonly STALE_DAYS=7
+readonly CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
 
 #@/private
  # Read a single frontmatter field from a dispatch file.
@@ -180,6 +182,101 @@ dispatches::_json_escape() {
   printf '%s' "${s}"
 }
 
+#@/private
+ # Find the transcript of a session by its id.
+ #
+ # Globs every project directory rather than slugifying the source path, so
+ # it still lands when the session ran from a subdirectory or a worktree.
+ #
+ # @operand <session>      Session id
+ #
+ # @stdout                 Transcript path; nothing if not found
+ ##
+dispatches::_transcript() {
+  local session="${1}" file
+
+  for file in "${CLAUDE_HOME}/projects"/*/"${session}.jsonl"; do
+    if [[ -f "${file}" ]]; then
+      printf '%s\n' "${file}"
+      return 0
+    fi
+  done
+}
+
+#@/private
+ # Guess the transcript of a dispatch that recorded no session id.
+ #
+ # The session that wrote a dispatch has the file's name in its transcript,
+ # but so does every later session the arrival hook announced it to. A
+ # transcript holding a Write call for the file is the writer; those are
+ # printed alone when any exist. Otherwise every transcript naming the file
+ # is printed and the caller has to choose.
+ #
+ # @env     CLAUDE_CODE_SESSION_ID  Current session, excluded from results
+ #
+ # @operand <file>         Dispatch file path
+ # @operand <from>         Source repo path from the frontmatter
+ #
+ # @stdout                 "transcript <path>" for a writer, else
+ #                         "transcript? <path>" per candidate
+ ##
+dispatches::_guess_transcripts() {
+  local file="${1}" from="${2}"
+  local dir="${CLAUDE_HOME}/projects/${from//[^a-zA-Z0-9]/-}"
+  local name="${file##*/}" self="${CLAUDE_CODE_SESSION_ID:-}"
+  local candidate
+  local -a named=() wrote=()
+
+  [[ -d "${dir}" ]] || return 0
+
+  while IFS= read -r candidate; do
+    [[ -n "${candidate}" ]] || continue
+    [[ -n "${self}" && "${candidate}" == *"/${self}.jsonl" ]] && continue
+    named+=("${candidate}")
+    if grep -F -- "${DISPATCH_SUBDIR}/${name}" "${candidate}" \
+        | grep -q -F '"name":"Write"'; then
+      wrote+=("${candidate}")
+    fi
+  done < <(grep -l -F -- "${name}" "${dir}"/*.jsonl 2> /dev/null || true)
+
+  if (( ${#wrote[@]} > 0 )); then
+    printf 'transcript  %s\n' "${wrote[@]}"
+  elif (( ${#named[@]} > 0 )); then
+    printf 'transcript? %s\n' "${named[@]}"
+  fi
+}
+
+#@/private
+ # Name of the running session with a given id, for cross-session messaging.
+ #
+ # Reads the local session registry, one JSON file per live process named
+ # for its pid. A session keeps its id across a resume but not its pid, so
+ # the lookup goes by id and then checks the process is still there.
+ #
+ # @operand <session>      Session id
+ #
+ # @stdout                 Session name; nothing if it isn't running
+ ##
+dispatches::_live_name() {
+  local session="${1}" file content pid
+  local name_re='"name":"([^"]*)"'
+
+  for file in "${CLAUDE_HOME}/sessions"/*.json; do
+    [[ -f "${file}" ]] || continue
+    content="$(< "${file}")"
+    [[ "${content}" == *"\"sessionId\":\"${session}\""* ]] || continue
+
+    pid="${file##*/}"
+    pid="${pid%.json}"
+    kill -0 "${pid}" 2> /dev/null || continue
+
+    if [[ "${content}" =~ ${name_re} ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}"
+    fi
+    return 0
+  done
+}
+
 #@/subcommand count
  # Print the number of pending dispatches, or nothing when there are none.
  #
@@ -268,6 +365,53 @@ dispatches::hook() {
     "$(dispatches::_json_escape "${context}")"
 }
 
+#@/subcommand origin
+ # Report how to reach the session that wrote a dispatch.
+ #
+ # Prints one "key value" line per fact it can establish and leaves out the
+ # rest. `live` appears only while that session is still running, and its
+ # value is the name to address it by.
+ #
+ # @env     CLAUDE_PROJECT_DIR  Project root; falls back to $PWD
+ # @env     CLAUDE_CONFIG_DIR   Claude Code state; falls back to ~/.claude
+ #
+ # @operand <file>         Dispatch file, absolute or relative to the root
+ #
+ # @stdout                 session, from, transcript and live lines
+ # @stderr                 Message when the file can't be found
+ #
+ # @exit    0              Reported
+ # @exit    1              No such dispatch file
+ ##
+dispatches::origin() {
+  local file="${1:-}" root="${CLAUDE_PROJECT_DIR:-${PWD}}"
+  local session from transcript live
+
+  [[ -f "${file}" ]] || file="${root}/${file}"
+  if [[ ! -f "${file}" ]]; then
+    echo "dispatches: no such dispatch file: ${1:-<none given>}" >&2
+    return 1
+  fi
+
+  session="$(dispatches::_field "${file}" session || true)"
+  from="$(dispatches::_field "${file}" from || true)"
+
+  printf 'session     %s\n' "${session:-unknown}"
+  [[ -n "${from}" ]] && printf 'from        %s\n' "${from}"
+
+  if [[ -z "${session}" || "${session}" == "unknown" ]]; then
+    [[ -n "${from}" ]] && dispatches::_guess_transcripts "${file}" "${from}"
+    return 0
+  fi
+
+  transcript="$(dispatches::_transcript "${session}")"
+  [[ -n "${transcript}" ]] && printf 'transcript  %s\n' "${transcript}"
+
+  live="$(dispatches::_live_name "${session}")"
+  [[ -n "${live}" ]] && printf 'live        %s\n' "${live}"
+  return 0
+}
+
 #@/command
  # Print the pending dispatch queue for the current repo.
  #
@@ -312,7 +456,8 @@ dispatches() {
 }
 
 case "${1:-}" in
-  count) dispatches::count || true ;;
-  hook)  dispatches::hook  || true ;;
-  *)     dispatches        || true ;;
+  count)  dispatches::count || true ;;
+  hook)   dispatches::hook  || true ;;
+  origin) dispatches::origin "${2:-}" ;;
+  *)      dispatches        || true ;;
 esac

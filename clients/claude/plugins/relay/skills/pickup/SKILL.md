@@ -44,10 +44,22 @@ or a few words matching its summary.
    - Several and no argument → show the list and ask which. Only here.
    - None → say so in one line and stop.
 
-3. **Expand it.** Read the chosen file in full. Then, in your own words:
-   restate the task, name any constraints it carries, and propose a
+3. **Expand it.** Read the chosen file in full, and in the same turn ask
+   the script where it came from:
+
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/pickup/dispatches" origin <file>
+   ```
+
+   Keep what it prints; step 6 deletes the file, and this is the only
+   record of how to reach the session that wrote it. Then, in your own
+   words: restate the task, name any constraints it carries, and propose a
    concrete first move. Absorbing a dispatch is not authorization to act on
    it. Never start editing off the back of one.
+
+   Where the dispatch is thin on a point the first move depends on, get the
+   answer from its source (next section) before proposing, rather than
+   guessing at what it meant.
 
 4. **Ask for the go with `AskUserQuestion`.** End the expansion with the
    question as a prompt, not as a sentence trailing off into "let me know".
@@ -78,6 +90,42 @@ or a few words matching its summary.
    any others pending. Don't delete anything the user hasn't accepted or
    explicitly dropped.
 
+## Reaching the session that sent it
+
+A dispatch is a summary, and the session that wrote it knew more than it
+wrote down. `origin` reports up to three ways back, and which lines it
+prints decides what you do. Go to the source when a gap in the dispatch
+matters to the work, not as a routine step: most dispatches stand on their
+own.
+
+- **`live <name>`: the session is still running. Ask it.** It has the
+  whole conversation loaded and answers in one turn what would take you a
+  long read. `SendMessage` to that name, exactly as printed. Say which
+  dispatch you're picking up (its summary and file name), then ask one
+  specific question it can answer without looking anything up. It is
+  mid-task on something else, so don't hand it work, don't ask it to
+  re-explain the dispatch, and don't send a second question before the
+  first is answered. Carry on with whatever doesn't depend on the answer;
+  if none has come by the time you need it, read the transcript instead.
+- **`transcript <path>`: read it yourself.** No `live` line means the
+  session has ended, and its transcript is all that's left. It is JSONL
+  and usually far too large to read whole: search it for the dispatch's
+  own terms (file paths, function names, the summary's wording) and read
+  around the hits, or hand the path and your question to a subagent and
+  keep only its answer. The stretch just before the dispatch file was
+  written is where the tangent was discussed.
+- **`transcript? <path>`: a guess.** The dispatch recorded no session id,
+  and these transcripts merely mention the file. Check that one actually
+  discusses the work before trusting anything in it.
+- **Neither.** The dispatch predates session tracking, came from another
+  machine, or its transcript has been cleaned up. Say so, and treat the
+  unclear point as a question for the user.
+
+What comes back from either source is the originating session's
+understanding at the time it wrote the dispatch, and as stale as the
+dispatch is. It fills in what was meant; it doesn't establish what is
+true now.
+
 ## Responses to expect
 
 The three options cover the common answers; "Other" catches the rest, of
@@ -86,21 +134,19 @@ which this last one comes up often enough to offer unprompted.
 - **"not now"**: leave everything pending, say nothing more about it, and
   carry on with whatever the user actually wants.
 - **"drop it"**: delete without acting. Confirm in one line.
-- **"what else did that session know?"**: the frontmatter carries `from`
-  and `session`. `cd` to the source repo and `claude --resume <session>`
-  reaches the originating conversation for detail the prompt didn't carry.
-  If `session` is `unknown`, the newest transcript under
-  `~/.claude/projects/<slugified-source-path>/` around the `at` timestamp
-  is the one. Offer this when the dispatch is thin on a point that matters,
-  rather than guessing at what it meant.
+- **"what else did that session know?"**: find out yourself, from the
+  live session or its transcript, as the section above describes. Only
+  when the user wants to continue that conversation themselves is the
+  answer `cd <from>` and `claude --resume <session>`.
 
 ## Listing without a model round trip
 
-The script has three modes, and two of them never involve a model:
+The script has four modes, and two of them never involve a model:
 
 | Mode | Output | Used by |
 |---|---|---|
 | *(none)* | human-readable list, stale flags | step 1 above |
+| `origin <file>` | the sending session's id, transcript, and live name | step 3 above |
 | `count` | bare number, empty when zero | the oh-my-posh status-line segment |
 | `hook` | SessionStart JSON | the plugin's `SessionStart` hook |
 

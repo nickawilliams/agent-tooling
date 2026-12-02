@@ -579,6 +579,16 @@ is subordinated and both still answer to the bare `/dispatch` and `/pickup`
   machine-specific glue that already lives outside the repo.
 - No `userConfig`: the queue lives in each repo's `.claude/dispatches/`, with
   no per-user values to set.
+- *Added 2026-12-02.* A dispatch points back at the session that wrote it.
+  `dispatch` records `CLAUDE_CODE_SESSION_ID` in the frontmatter (it had
+  named `CLAUDE_SESSION_ID`, which the shell never sets, so every dispatch
+  said `unknown`). `dispatches origin <file>` turns that id into the
+  session's transcript path and, while the session is still running, the
+  name `SendMessage` reaches it by; `pickup` asks the live session first
+  and reads the transcript otherwise. The live lookup reads
+  `~/.claude/sessions/<pid>.json`, which is Claude Code's own undocumented
+  state: if its shape changes, `origin` stops printing `live` and `pickup`
+  falls back to the transcript.
 
 ### `work` plugin
 
