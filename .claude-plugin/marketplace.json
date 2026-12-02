@@ -8,7 +8,7 @@
     {
       "name": "auto-title",
       "source": "./clients/claude/plugins/auto-title",
-      "description": "Name a session after the skill that starts it; any plugin's skill can opt in with a handler beside its SKILL.md"
+      "description": "Name a session after the skill that starts it; any plugin's skill can opt in with a handler beside its SKILL.md, and a /branch keeps its session's title"
     },
     {
       "name": "open-threads",
