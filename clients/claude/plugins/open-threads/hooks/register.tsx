@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Registry, Thread } from '../types'
+import type { Registry, Thread, ThreadState } from '../types'
 import { convention } from './convention'
 import {
   applyOps,
@@ -11,14 +11,13 @@ import {
   citedHandles,
   detail,
   fitted,
-  handleWidth,
   emptyRegistry,
+  handleWidth,
   handle,
   listing,
   liveCount,
   normalized,
-  paneRow,
-  rowText,
+  parseFilter,
   registerForModel,
   sessionOf,
 } from './lib'
@@ -26,7 +25,6 @@ import type { Op } from './lib'
 
 const PLUGIN = 'open-threads'
 const TOOL = 'mcp__open-threads__threads'
-const PANE = 'open-threads'
 const COMMAND = 'ot'
 const KEEP_DAYS = 90
 
@@ -36,10 +34,13 @@ const held = atom({ plugin: 'open-threads', key: 'registry' } as const, null, {
   shape: 'registry-2',
 })
 
-const view = atom({ plugin: 'open-threads', key: 'view' } as const, {
-  isPaneOpen: false,
-  withClosed: false,
-})
+// Which states the band lists. `/ot <states>` sets it; bare `/ot` puts it
+// back to the open threads alone.
+const DEFAULT_FILTER: readonly ThreadState[] = ['open']
+const shownStates = atom(
+  { plugin: 'open-threads', key: 'filter' } as const,
+  DEFAULT_FILTER,
+)
 
 type Dollar = EngineInterface
 
@@ -51,40 +52,13 @@ const isRegistry = (value: unknown): value is Registry =>
   Array.isArray((value as Registry).threads) &&
   typeof (value as Registry).next === 'number'
 
-const BAND_OPEN = 5
 const BAND_ROWS = 8
-// Rows sit one column in from their heading or summary line.
+// Rows sit one column in from the summary line.
 const ROW_INDENT = 1
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
-const PANE_MIN_COLUMNS = 32
-const PANE_MAX_COLUMNS = 64
-
-// The pane opens only when asked for, with `/ot`: the band above the prompt
-// is the standing view. It asks for a width that fits its longest row, which
-// the dock grants within its own bounds unless the person has sized it.
-// A surface that can't place it, or a host with no panes at all, must not
-// fail the hook that asked.
-const showPane = async (
-  $: Dollar,
-  registry: Registry,
-  withClosed: boolean,
-): Promise<boolean> => {
-  const longest = registry.threads
-    .filter(thread => withClosed || thread.state !== 'closed')
-    .reduce((most, thread) => Math.max(most, paneRow(thread).length), 0)
-  const columns = Math.min(
-    PANE_MAX_COLUMNS,
-    Math.max(PANE_MIN_COLUMNS, longest),
-  )
-  const isPlaced = await $.ui
-    .open({ id: PANE, title: 'Open Threads', columns })
-    .then(opened => opened.isPlaced)
-    .catch(() => false)
-  await update($, view, () => ({ isPaneOpen: isPlaced, withClosed }))
-
-  return isPlaced
-}
+// The pane this plugin opened until 2026-12-01; closed where one is left.
+const OLD_PANE = 'open-threads'
 
 // A pressed row prints its thread, as typing `/ot <n>` would. The command is
 // queued until the session is idle; one that can't be queued is let go.
@@ -237,6 +211,8 @@ export const register: Register = on => {
   // the end-of-turn check. A reload mid-turn loses them, and the check with
   // them: the worst case is a turn whose changes show in the pane alone.
   let touched = new Set<number>()
+  // Whether the person has the band collapsed, as its last drawing saw it.
+  let isBandCollapsed = false
 
   on('session.start', async ($, e, next) => {
     await $.tool.register({
@@ -248,11 +224,13 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: COMMAND,
-      description: 'Show the Open Threads register, or one thread',
-      argumentHint: '[<n> | all]',
+      description:
+        'Choose which threads the band lists, or print one thread',
+      argumentHint: '[<n> | open | waiting | parked | closed | all]',
     })
     await load($)
     await sweep($)
+    void $.ui.close({ id: OLD_PANE }).catch(() => undefined)
 
     return next(e)
   })
@@ -370,149 +348,94 @@ export const register: Register = on => {
       }
     }
 
-    // The pane shows the list, so the transcript repeats it only where no
-    // pane could be placed: a narrow terminal, or a surface without panes.
-    const withClosed = args === 'all'
+    const filter = parseFilter(args)
 
-    if (await showPane($, registry, withClosed)) {
-      return {}
+    if (filter === undefined) {
+      return {
+        text: `/ot takes a thread number, or any of: open, waiting, parked, closed, all. Not "${args}".`,
+        isTextDisplayOnly: true,
+      }
     }
 
-    return {
-      text: listing(registry, now, withClosed),
-      isTextDisplayOnly: true,
-    }
-  })
+    await update($, shownStates, () => filter)
 
-  on('ui.close', { id: PANE }, async ($, e, next) => {
-    await update($, view, shown => ({ ...shown, isPaneOpen: false }))
+    // The band shows the list, so the transcript repeats it only where the
+    // band can't: collapsed by the person, or on a host that draws nothing.
+    const isBandShowing =
+      !isBandCollapsed && (await $.session.surfaces()).length > 0
 
-    return next(e)
-  })
-
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Text } = $.ui.resolve(e)
-    const registry = await read($, held)
-    const { withClosed } = await read($, view)
-    const groups = [
-      ['Open', registry === null ? [] : byState(registry, 'open')],
-      ['Waiting', registry === null ? [] : byState(registry, 'waiting')],
-      ['Parked', registry === null ? [] : byState(registry, 'parked')],
-      [
-        'Closed',
-        registry === null || !withClosed ? [] : byState(registry, 'closed'),
-      ],
-    ] as const
-    const shown = groups.filter(([, threads]) => threads.length > 0)
-    const gutter = handleWidth(shown.flatMap(([, threads]) => threads)) + 1
-
-    // Two columns, so text that wraps lines up under the text and the
-    // handles stay in a gutter of their own. The handle is the button: a
-    // press prints that thread's detail.
-    return (
-      <Box flexDirection="column">
-        {shown.length === 0 && <Text dimColor>No open threads.</Text>}
-        {shown.map(([title, threads]) => (
-          <Box flexDirection="column" marginBottom={1}>
-            <Text bold>{title}</Text>
-            {threads.map(thread => (
-              <Box flexDirection="row" paddingLeft={ROW_INDENT}>
-                <Box width={gutter} flexShrink={0}>
-                  <Button
-                    key={`pane-${thread.n}`}
-                    plain
-                    onPress={() => showDetail($, thread.n)}
-                  >
-                    <Text
-                      color={title === 'Open' ? HANDLE_COLOR : undefined}
-                      dimColor={title !== 'Open'}
-                    >
-                      {handle(thread.n)}
-                    </Text>
-                  </Button>
-                </Box>
-                <Box flexGrow={1} flexShrink={1}>
-                  <Text dimColor={title !== 'Open'} wrap="wrap">
-                    {rowText(thread)}
-                  </Text>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        ))}
-        <Text dimColor>
-          /ot {'<n>'} for one thread, {withClosed ? '/ot' : '/ot all'} to{' '}
-          {withClosed ? 'hide' : 'show'} closed
-        </Text>
-      </Box>
-    )
+    return isBandShowing
+      ? {}
+      : { text: listing(registry, now, filter), isTextDisplayOnly: true }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    isBandCollapsed = e.props.isCollapsed
     const registry = await read($, held)
+    const filter = await read($, shownStates)
+    const listed =
+      registry === null ? [] : filter.flatMap(state => byState(registry, state))
 
-    if (registry === null || liveCount(registry) === 0 || e.props.hasSurvey) {
+    // Nothing to list and nothing live: the band gives its rows back.
+    if (
+      registry === null ||
+      e.props.hasSurvey ||
+      (listed.length === 0 && liveCount(registry) === 0)
+    ) {
       return next(e)
     }
 
     const { Box, Button, Text } = $.ui.resolve(e)
-    const open = byState(registry, 'open')
-    const waiting = byState(registry, 'waiting')
-    const parked = byState(registry, 'parked')
     const parts = [
-      [open.length, 'open'],
-      [waiting.length, 'waiting'],
-      [parked.length, 'parked'],
+      [byState(registry, 'open').length, 'open'],
+      [byState(registry, 'waiting').length, 'waiting'],
+      [byState(registry, 'parked').length, 'parked'],
     ] as const
     const summary = parts
       .filter(([count]) => count > 0)
       .map(([count, label]) => `${count} ${label}`)
       .join(' · ')
+    const isDefault = filter.length === 1 && filter[0] === 'open'
 
-    // The band is the standing view, so it lists the threads whether or not
-    // the pane is open: the open ones first, then the waiting and parked ones
-    // dim, one row each and cut to the band's width. What doesn't fit is
-    // counted. A band taller than its slot is the engine's to scroll.
-    const listed = open.slice(0, BAND_OPEN)
-    const quiet = [...waiting, ...parked].slice(0, BAND_ROWS - listed.length)
-    const hidden = liveCount(registry) - listed.length - quiet.length
-    const gutter = handleWidth([...listed, ...quiet])
+    // One row per listed thread, cut to the band's width; what doesn't fit is
+    // counted. Closed threads read newest first, since the recent ones are the
+    // ones looked for. A band taller than its slot is the engine's to scroll.
+    const ordered = [
+      ...listed.filter(thread => thread.state !== 'closed'),
+      ...listed.filter(thread => thread.state === 'closed').reverse(),
+    ]
+    const rows = ordered.slice(0, BAND_ROWS)
+    const hidden = ordered.length - rows.length
+    const gutter = handleWidth(rows)
     const room = e.props.bodyColumns - ROW_INDENT - gutter - 1
     const indent = ' '.repeat(ROW_INDENT)
 
     return (
       <Box flexDirection="column">
         <Text dimColor>
-          Open Threads: {summary} · /ot
+          Open Threads: {summary === '' ? 'none open' : summary}
+          {isDefault ? '' : ` · showing ${filter.join(', ')}`} · /ot
           {hidden > 0 ? ` (${hidden} more)` : ''}
         </Text>
-        {listed.map(thread => (
-          <Button
-            key={`band-${thread.n}`}
-            plain
-            onPress={() => showDetail($, thread.n)}
-          >
-            {indent}
-            <Text color={HANDLE_COLOR}>
-              {handle(thread.n).padEnd(gutter)}
-            </Text>{' '}
-            <Text>{fitted(thread.text, room)}</Text>
-          </Button>
-        ))}
-        {quiet.map(thread => (
-          <Button
-            key={`band-${thread.n}`}
-            plain
-            dimColor
-            onPress={() => showDetail($, thread.n)}
-          >
-            {indent}
-            <Text dimColor>{handle(thread.n).padEnd(gutter)}</Text>{' '}
-            <Text dimColor>
-              {fitted(`${thread.state}: ${thread.text}`, room)}
-            </Text>
-          </Button>
-        ))}
+        {rows.map(thread => {
+          const isOpen = thread.state === 'open'
+          const text = isOpen ? thread.text : `${thread.state}: ${thread.text}`
+
+          return (
+            <Button
+              key={`band-${thread.n}`}
+              plain
+              dimColor={!isOpen}
+              onPress={() => showDetail($, thread.n)}
+            >
+              {indent}
+              <Text color={isOpen ? HANDLE_COLOR : undefined} dimColor={!isOpen}>
+                {handle(thread.n).padEnd(gutter)}
+              </Text>{' '}
+              <Text dimColor={!isOpen}>{fitted(text, room)}</Text>
+            </Button>
+          )
+        })}
       </Box>
     )
   })

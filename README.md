@@ -120,13 +120,13 @@ register through one tool, which assigns each `OT{n}` handle; a thread
 is `open`, `waiting`, `parked`, or `closed`. The register rides
 beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
-closed. A band above the prompt is the standing view: a summary line,
-up to five open threads, and the waiting and parked ones dim beneath
-them, one row each with the handle in the theme's accent color. A row
-is a button: pressing it prints that thread's detail. The full register is in a
-pane that opens only on `/ot`, which prints the list in the transcript
-only where no pane can be placed. `/ot` opens the pane, `/ot all` adds closed threads to it, and
-`/ot <n>` prints one thread with its context and history. It replaced the "Open Threads" section of
+closed. A band above the prompt is the one view of it: a summary line,
+then one row per thread with the handle in the theme's accent color,
+open threads only by default. `/ot` chooses what the band lists: any of
+`open`, `waiting`, `parked`, `closed`, or `all`, and bare `/ot` goes
+back to the open ones. `/ot <n>` prints one thread with its context and
+history, and so does pressing its row. The list is printed in the
+transcript only where no band shows it. It replaced the "Open Threads" section of
 the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that
 was already running picks it up on `/reload-plugins`. Check the plugin

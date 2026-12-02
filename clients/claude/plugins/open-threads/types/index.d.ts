@@ -31,11 +31,12 @@ export type Registry = {
   updatedAt: number
 }
 
-/** What the pane is showing, so the band and `/ot` don't repeat it. */
-export type View = { isPaneOpen: boolean; withClosed: boolean }
-
 declare module 'claude-code' {
   interface PluginState {
-    'open-threads': { registry: Shaped<Registry | null>; view: View }
+    'open-threads': {
+      registry: Shaped<Registry | null>
+      /** The states the band lists; `/ot` sets it. */
+      filter: readonly ThreadState[]
+    }
   }
 }

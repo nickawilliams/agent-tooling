@@ -1131,3 +1131,17 @@ rest counted. A row is a button (in the pane, its handle is): a press
 runs `/ot <n>` through `$.command.run`, which queues until the session
 is idle. Buttons take a press only while the band or pane holds the
 keyboard (ctrl+x tab, or a click).
+
+**Band only** (2026-12-01). The pane is gone. After a day with three
+views (pane, band, transcript), the band proved to be the one in use: it
+sits where the reply block used to, right above the prompt. So it is now
+the only view, and `/ot` filters it instead of opening anything:
+`/ot waiting parked`, `/ot closed`, `/ot all`, and bare `/ot` for the
+default, open threads alone. The filter is session state, shown in the
+summary line when it isn't the default. Non-open rows are dim and tagged
+with their state; closed ones read newest first; eight rows at most,
+the rest counted. `/ot` prints the list in the transcript only when the
+person has the band collapsed or no surface is attached, and `/ot <n>`
+always prints. What the pane sections above describe (width requests,
+`isPlaced`, the `ui.close` event) no longer applies; a pane left open
+by an earlier version is closed at session start.

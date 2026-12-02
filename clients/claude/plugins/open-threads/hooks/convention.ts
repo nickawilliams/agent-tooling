@@ -4,7 +4,7 @@
 
 export const convention = (tool: string): string => `## Open Threads
 
-Open Threads are the unresolved items that need the user: a decision only they can make, a blocker, or work deliberately left undone. The \`${tool}\` tool keeps the register of them. Your replies do not: the register reaches you beside each prompt, and the user sees it in a pane and through \`/ot\`.
+Open Threads are the unresolved items that need the user: a decision only they can make, a blocker, or work deliberately left undone. The \`${tool}\` tool keeps the register of them. Your replies do not: the register reaches you beside each prompt, and the user sees it in a band above their prompt, which \`/ot\` filters.
 
 ### Keeping the register
 

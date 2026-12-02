@@ -7,6 +7,7 @@ import {
   emptyRegistry,
   fitted,
   normalized,
+  parseFilter,
 } from '../hooks/lib'
 
 const TOOL = 'mcp__open-threads__threads'
@@ -200,7 +201,22 @@ test('a resumed session finds its register in the store', async ($, on) => {
   expect(String(opened.result)).toContain('Opened OT2 (open).')
 })
 
-test('the pane and the band draw the register on every surface', async ($, on) => {
+const BAND = {
+  plugin: 'open-threads',
+  component: 'AbovePrompt',
+  requestId: 'band',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 8,
+    bodyColumns: 80,
+    scroll: { offset: 0, bodyRows: 8 },
+    view: {},
+  },
+} as const
+
+test('the band lists the open threads on every surface', async ($, on) => {
   const stored = applyOps(
     emptyRegistry('session-c', 0),
     [
@@ -219,59 +235,23 @@ test('the pane and the band draw the register on every surface', async ($, on) =
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
-    const pane = await $.ui.mount({
-      plugin: 'open-threads',
-      component: 'Pane',
-      requestId: 'open-threads',
-      surface,
-      props: {
-        title: 'Open Threads',
-        isFocused: false,
-        bodyColumns: 40,
-        placement: 'dock',
-        scroll: { offset: 0, bodyRows: 20 },
-        view: {},
-      },
-    })
-
-    expect(await pane.find({ type: 'Button', key: 'pane-1' })).toBeDefined()
-    expect(
-      (await pane.find({ type: 'Text', text: /Merge now/ }))?.text,
-    ).toBe('Merge now or wait?')
-    await pane.unmount()
-
-    const band = await $.ui.mount({
-      plugin: 'open-threads',
-      component: 'AbovePrompt',
-      requestId: 'band',
-      surface,
-      props: {
-        hasSurvey: false,
-        isCollapsed: false,
-        isWorking: false,
-        maxRows: 8,
-        bodyColumns: 80,
-        scroll: { offset: 0, bodyRows: 3 },
-        view: {},
-      },
-    })
+    const band = await $.ui.mount({ ...BAND, surface })
 
     expect((await band.find({ type: 'Text', text: /Open Threads/ }))?.text).toBe(
       'Open Threads: 1 open · 1 waiting · /ot',
     )
-    // The band lists each open thread on a row of its own, cut to its width.
     expect(await band.find({ type: 'Button', key: 'band-1' })).toBeDefined()
+    expect((await band.find({ type: 'Text', text: /Merge now/ }))?.text).toBe(
+      'Merge now or wait?',
+    )
+    // Only open threads are listed until `/ot` asks for more.
+    expect(await band.find({ type: 'Button', key: 'band-2' })).toBeUndefined()
+
     // A press must never fail the band, whatever the host does with it.
     if (surface === 'terminal') {
       await band.press({ key: 'band-1' })
     }
-    expect((await band.find({ type: 'Text', text: /Merge now/ }))?.text).toBe(
-      'Merge now or wait?',
-    )
-    // A waiting thread gets a dim row of its own under the open ones.
-    expect((await band.find({ type: 'Text', text: /^waiting:/ }))?.text).toBe(
-      'waiting: Reviewer approval.',
-    )
+
     await band.unmount()
   }
 })
@@ -356,25 +336,24 @@ test('a band row is cut to the width it has', () => {
   expect(fitted('OT7 a long thread text', 10)).toBe('OT7 a lon…')
 })
 
-test('/ot prints the list only where no pane shows it', async ($, on) => {
+test('/ot sets what the band lists and stays out of the transcript', async ($, on) => {
   const stored = applyOps(
     emptyRegistry('session-d', 0),
     [
       { action: 'open', text: 'Still open.' },
       { action: 'open', text: 'Done.' },
       { action: 'close', handle: 2, reason: 'done' },
+      { action: 'open', text: 'Deferred.', state: 'parked' },
     ],
     1,
   ).registry
   mock.store(on, { 'registry:session-d': stored })
   mock.clock(on, { now: 2_000 })
-  let isPlaced = true
+  let surfaces: readonly 'terminal'[] = ['terminal']
   on('session.id', () => ({ value: 'session-d' }))
+  on('session.surfaces', () => ({ value: surfaces }))
   on('tool.register', () => ({ value: { tool: TOOL } }))
   on('command.register', () => ({ value: { command: 'ot' } }))
-  on('ui.open', () => ({
-    value: isPlaced ? { isPlaced } : { isPlaced, reason: 'narrow' },
-  }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -386,32 +365,38 @@ test('/ot prints the list only where no pane shows it', async ($, on) => {
       origin: { kind: 'composer' },
       presentation: { isFullscreen: true, columns: 200 },
     })
+  const drawn = async (key: string) => {
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const found = await band.find({ type: 'Button', key })
+    await band.unmount()
 
-  expect((await run('all')).text).toBeUndefined()
+    return found !== undefined
+  }
 
-  const pane = await $.ui.mount({
-    plugin: 'open-threads',
-    component: 'Pane',
-    requestId: 'open-threads',
-    surface: 'terminal',
-    props: {
-      title: 'Open Threads',
-      isFocused: false,
-      bodyColumns: 40,
-      placement: 'dock',
-      scroll: { offset: 0, bodyRows: 20 },
-      view: {},
-    },
-  })
+  // The band shows the list, so the command prints nothing.
+  expect((await run('closed parked')).text).toBeUndefined()
+  expect(await drawn('band-1')).toBe(false)
+  expect(await drawn('band-2')).toBe(true)
+  expect(await drawn('band-3')).toBe(true)
 
-  expect((await pane.find({ type: 'Text', text: /^Done/ }))?.text).toBe(
-    'Done. [done]',
-  )
-  await pane.unmount()
+  // Bare, it goes back to the open threads alone.
+  expect((await run('')).text).toBeUndefined()
+  expect(await drawn('band-1')).toBe(true)
+  expect(await drawn('band-2')).toBe(false)
 
   // One thread is always printed: nothing else shows its context and history.
   expect((await run('1')).text).toContain('`OT1` — Still open.')
+  expect((await run('bogus')).text).toContain('Not "bogus"')
 
-  isPlaced = false
-  expect((await run('')).text).toContain('`OT1` — Still open.')
+  // With nothing drawing a band, the list goes to the transcript instead.
+  surfaces = []
+  expect((await run('all')).text).toContain('`OT2` — Done.')
 })
+
+test('the filter words name states, in the register\'s order', () => {
+  expect(parseFilter('')).toEqual(['open'])
+  expect(parseFilter('parked, open')).toEqual(['open', 'parked'])
+  expect(parseFilter('all')).toEqual(['open', 'waiting', 'parked', 'closed'])
+  expect(parseFilter('everything')).toBeUndefined()
+})
+

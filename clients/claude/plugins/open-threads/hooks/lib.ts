@@ -311,30 +311,43 @@ export const block = (registry: Registry, handles: readonly number[]): string =>
   return rows.length === 0 ? '' : ['---', '', '**Open Threads**', '', ...rows].join('\n')
 }
 
-/** The full register as `/ot` prints it for the person. */
+/**
+ * The states `/ot`'s arguments name: any of the four, or `all`. No argument
+ * is the open threads alone; a word that names no state is no filter.
+ */
+export const parseFilter = (args: string): ThreadState[] | undefined => {
+  const words = args.toLowerCase().split(/[\s,]+/).filter(word => word !== '')
+
+  if (words.length === 0) {
+    return ['open']
+  }
+
+  if (words.includes('all')) {
+    return [...STATES]
+  }
+
+  const states = words.map(asState)
+
+  return states.every(state => state !== undefined)
+    ? STATES.filter(state => states.includes(state))
+    : undefined
+}
+
+/** The threads in the given states, as `/ot` prints them where no band can. */
 export const listing = (
   registry: Registry,
   now: number,
-  withClosed: boolean,
+  states: readonly ThreadState[],
 ): string => {
-  const sections = [
-    ['Open', byState(registry, 'open')],
-    ['Waiting', byState(registry, 'waiting')],
-    ['Parked', byState(registry, 'parked')],
-    ...(withClosed ? ([['Closed', byState(registry, 'closed')]] as const) : []),
-  ] as const
-  const body = sections
+  const titles = { open: 'Open', waiting: 'Waiting', parked: 'Parked', closed: 'Closed' }
+  const body = states
+    .map(state => [titles[state], byState(registry, state)] as const)
     .filter(([, threads]) => threads.length > 0)
     .map(([title, threads]) =>
       [`**${title}**`, ...threads.map(thread => row(thread, now))].join('\n'),
     )
-  const closed = byState(registry, 'closed').length
 
-  return body.length > 0
-    ? body.join('\n\n')
-    : closed > 0 && !withClosed
-      ? `No open threads. ${closed} closed: /ot all`
-      : 'No open threads.'
+  return body.length > 0 ? body.join('\n\n') : `No ${states.join(', ')} threads.`
 }
 
 /**
@@ -348,14 +361,6 @@ export const normalized = (registry: Registry): Registry => ({
     state: asState(thread.state) ?? 'open',
   })),
 })
-
-/** A thread's text and, in brackets, why it is where it is. */
-export const rowText = (thread: Thread): string =>
-  `${thread.text}${thread.reason === undefined ? '' : ` [${thread.reason}]`}`
-
-/** A thread as one row: its handle, then its text. */
-export const paneRow = (thread: Thread): string =>
-  `${handle(thread.n)} ${rowText(thread)}`
 
 /** The width of the widest handle among threads, so a column fits them all. */
 export const handleWidth = (threads: readonly Thread[]): number =>
