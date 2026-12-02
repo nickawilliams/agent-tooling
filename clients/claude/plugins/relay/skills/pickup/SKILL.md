@@ -93,8 +93,8 @@ or a few words matching its summary.
 ## Reaching the session that sent it
 
 A dispatch is a summary, and the session that wrote it knew more than it
-wrote down. `origin` reports up to three ways back, and which lines it
-prints decides what you do. Go to the source when a gap in the dispatch
+wrote down. `origin` reports the ways back, and which lines it prints
+decides what you do. Go to the source when a gap in the dispatch
 matters to the work, not as a routine step: most dispatches stand on their
 own.
 
@@ -117,9 +117,21 @@ own.
 - **`transcript? <path>`: a guess.** The dispatch recorded no session id,
   and these transcripts merely mention the file. Check that one actually
   discusses the work before trusting anything in it.
-- **Neither.** The dispatch predates session tracking, came from another
-  machine, or its transcript has been cleaned up. Say so, and treat the
-  unclear point as a question for the user.
+- **`running <name>`: still running, but out of reach.** The session is
+  live under a different Claude Code config directory, and `SendMessage`
+  only reaches sessions under this one. Don't try the name. Use the
+  transcript, and if the gap needs the session itself, tell the user it is
+  still open under that name so they can ask it there.
+- **`boundary <dir>`: ask before reading.** Everything `origin` found sits
+  in another config directory, which usually means another account: a work
+  setup sending to a personal one, or the reverse. The dispatch was
+  written to cross that line; the rest of that conversation wasn't. Before
+  opening a transcript there, tell the user which directory it is in and
+  what you want from it, and read it only on a yes. Take the answer to
+  your question and leave the rest where it is.
+- **No transcript line.** The dispatch predates session tracking, came
+  from another machine, or its transcript has been cleaned up. Say so, and
+  treat the unclear point as a question for the user.
 
 What comes back from either source is the originating session's
 understanding at the time it wrote the dispatch, and as stale as the
@@ -146,7 +158,7 @@ The script has four modes, and two of them never involve a model:
 | Mode | Output | Used by |
 |---|---|---|
 | *(none)* | human-readable list, stale flags | step 1 above |
-| `origin <file>` | the sending session's id, transcript, and live name | step 3 above |
+| `origin <file>` | the sending session's id, transcript, and whether it's reachable | step 3 above |
 | `count` | bare number, empty when zero | the oh-my-posh status-line segment |
 | `hook` | SessionStart JSON | the plugin's `SessionStart` hook |
 

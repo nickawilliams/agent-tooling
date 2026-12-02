@@ -589,6 +589,17 @@ is subordinated and both still answer to the bare `/dispatch` and `/pickup`
   `~/.claude/sessions/<pid>.json`, which is Claude Code's own undocumented
   state: if its shape changes, `origin` stops printing `live` and `pickup`
   falls back to the transcript.
+- *Added 2026-12-02.* The way back survives a config-directory boundary.
+  A session id only resolves inside the `CLAUDE_CONFIG_DIR` it ran under,
+  and the Clearstory tree runs under its own, so a dispatch also records
+  `config`. `origin` searches this session's directory, the recorded one,
+  and any `.claude` holding transcripts above the source repo. What it
+  finds in another directory it marks `boundary`, and `pickup` asks before
+  reading a transcript there, since the other directory is usually another
+  account. Cross-session messaging stops at the same boundary and nothing
+  here can change that: `ListAgents` lists only sessions under its own
+  config directory, so a sender running elsewhere is reported as `running`
+  rather than `live`.
 
 ### `work` plugin
 

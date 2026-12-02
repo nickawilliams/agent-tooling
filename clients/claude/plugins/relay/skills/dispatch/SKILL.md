@@ -23,6 +23,12 @@ If a session is already live in the target repo and needs something *now*
 cross-session messaging instead: `ListAgents` to find it, `SendMessage` to
 tell it. That delivers immediately; this parks a file for later.
 
+Messaging only reaches sessions running under the same Claude Code config
+directory as this one. A session in a repo that sets its own
+`CLAUDE_CONFIG_DIR` never appears in `ListAgents`, however live it is. For
+that repo a dispatch is the only channel there is, so use it and say in
+the body that the matter is urgent.
+
 Don't combine them. Don't check `ListAgents` first and send directly when
 the destination happens to be running. A live session there is working on
 something else, and a dispatch is new work, not news about theirs.
@@ -39,7 +45,9 @@ one exception is a single cheap state probe for the frontmatter, which
 can't come from the conversation:
 
 ```bash
-git branch --show-current; echo "${CLAUDE_CODE_SESSION_ID:-unknown}"
+git branch --show-current
+echo "${CLAUDE_CODE_SESSION_ID:-unknown}"
+echo "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
 ```
 
 If you find yourself wanting to check something
@@ -156,16 +164,23 @@ from: <source repo path>
 from-branch: <branch, omit if not a repo>
 at: <ISO 8601 timestamp>
 session: <session id from the probe, or "unknown">
+config: <config directory from the probe>
 ---
 
 <body>
 ```
 
-`session` is the destination's way back to this conversation: `pickup`
-uses it to find this session's transcript, and to message this session
-directly while it is still running. Take it from the probe's output, never
-from memory or a guess. A wrong id is worse than `unknown`, which at least
-sends `pickup` looking.
+`session` and `config` are the destination's way back to this
+conversation: `pickup` uses them to find this session's transcript, and to
+message this session directly while it is still running. Take both from
+the probe's output, never from memory or a guess. A wrong id is worse than
+`unknown`, which at least sends `pickup` looking.
+
+`config` matters because a session id only means something inside the
+Claude Code config directory that session ran under. A repo whose
+environment sets `CLAUDE_CONFIG_DIR` keeps its transcripts and its
+registry of running sessions there, where a destination session running
+under `~/.claude` would never look.
 
 `summary` is read by the arrival hook, so keep it to one line and make it
 read as the task ("design a real auth layer, current one is ad-hoc"), not

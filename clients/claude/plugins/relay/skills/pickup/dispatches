@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     dispatches — List work dispatched to a repo for a later session
-#?/version  1.1.0
+#?/version  1.2.0
 #?/synopsis dispatches [count|hook|origin <file>]
 #?/description
  # Reads the pending dispatch queue written by the `dispatch` skill and
@@ -183,19 +183,73 @@ dispatches::_json_escape() {
 }
 
 #@/private
+ # Resolve a directory to its physical path.
+ #
+ # @operand <dir>          Directory path
+ #
+ # @stdout                 Physical path; nothing if it isn't a directory
+ ##
+dispatches::_realdir() {
+  [[ -d "${1}" ]] || return 0
+  (cd "${1}" 2> /dev/null && pwd -P) || true
+}
+
+#@/private
+ # List the Claude Code state directories a dispatch's session may be in.
+ #
+ # Sessions, transcripts and the live registry all belong to one config
+ # directory, and a dispatch often crosses from one to another: a repo
+ # whose direnv sets CLAUDE_CONFIG_DIR sends to one that uses ~/.claude.
+ # The sender's directory comes from the dispatch's `config` field. For a
+ # dispatch without one, any `.claude` holding transcripts at or above the
+ # source repo is tried too, which is where a per-project config
+ # directory lives.
+ #
+ # @operand <config>       `config` frontmatter value; may be empty
+ # @operand <from>         `from` frontmatter value; may be empty
+ #
+ # @stdout                 One physical path per line, this session's first
+ ##
+dispatches::_config_dirs() {
+  local config="${1}" from="${2}"
+  local seen=$'\n' dir real
+
+  for dir in "${CLAUDE_HOME}" "${config}"; do
+    [[ -n "${dir}" ]] || continue
+    real="$(dispatches::_realdir "${dir}")"
+    [[ -n "${real}" && "${seen}" != *$'\n'"${real}"$'\n'* ]] || continue
+    seen+="${real}"$'\n'
+    printf '%s\n' "${real}"
+  done
+
+  dir="${from}"
+  while [[ "${dir}" == /?* ]]; do
+    if [[ -d "${dir}/.claude/projects" ]]; then
+      real="$(dispatches::_realdir "${dir}/.claude")"
+      if [[ -n "${real}" && "${seen}" != *$'\n'"${real}"$'\n'* ]]; then
+        seen+="${real}"$'\n'
+        printf '%s\n' "${real}"
+      fi
+    fi
+    dir="${dir%/*}"
+  done
+}
+
+#@/private
  # Find the transcript of a session by its id.
  #
  # Globs every project directory rather than slugifying the source path, so
  # it still lands when the session ran from a subdirectory or a worktree.
  #
  # @operand <session>      Session id
+ # @operand <config-dir>   Claude Code state directory to look in
  #
  # @stdout                 Transcript path; nothing if not found
  ##
 dispatches::_transcript() {
-  local session="${1}" file
+  local session="${1}" home="${2}" file
 
-  for file in "${CLAUDE_HOME}/projects"/*/"${session}.jsonl"; do
+  for file in "${home}/projects"/*/"${session}.jsonl"; do
     if [[ -f "${file}" ]]; then
       printf '%s\n' "${file}"
       return 0
@@ -212,32 +266,40 @@ dispatches::_transcript() {
  # printed alone when any exist. Otherwise every transcript naming the file
  # is printed and the caller has to choose.
  #
+ # Looks in the source repo's transcripts first, then each parent
+ # directory's, stopping at the first with a match: a session started in
+ # a workspace root records the repo it was working in as `from`.
+ #
  # @env     CLAUDE_CODE_SESSION_ID  Current session, excluded from results
  #
  # @operand <file>         Dispatch file path
  # @operand <from>         Source repo path from the frontmatter
+ # @operand <config-dir>   Claude Code state directory to look in
  #
  # @stdout                 "transcript <path>" for a writer, else
  #                         "transcript? <path>" per candidate
  ##
 dispatches::_guess_transcripts() {
-  local file="${1}" from="${2}"
-  local dir="${CLAUDE_HOME}/projects/${from//[^a-zA-Z0-9]/-}"
+  local file="${1}" from="${2}" home="${3}"
   local name="${file##*/}" self="${CLAUDE_CODE_SESSION_ID:-}"
-  local candidate
+  local dir candidate
   local -a named=() wrote=()
 
-  [[ -d "${dir}" ]] || return 0
+  while [[ "${from}" == /?* && ${#named[@]} -eq 0 ]]; do
+    dir="${home}/projects/${from//[^a-zA-Z0-9]/-}"
+    from="${from%/*}"
+    [[ -d "${dir}" ]] || continue
 
-  while IFS= read -r candidate; do
-    [[ -n "${candidate}" ]] || continue
-    [[ -n "${self}" && "${candidate}" == *"/${self}.jsonl" ]] && continue
-    named+=("${candidate}")
-    if grep -F -- "${DISPATCH_SUBDIR}/${name}" "${candidate}" \
-        | grep -q -F '"name":"Write"'; then
-      wrote+=("${candidate}")
-    fi
-  done < <(grep -l -F -- "${name}" "${dir}"/*.jsonl 2> /dev/null || true)
+    while IFS= read -r candidate; do
+      [[ -n "${candidate}" ]] || continue
+      [[ -n "${self}" && "${candidate}" == *"/${self}.jsonl" ]] && continue
+      named+=("${candidate}")
+      if grep -F -- "${DISPATCH_SUBDIR}/${name}" "${candidate}" \
+          | grep -q -F '"name":"Write"'; then
+        wrote+=("${candidate}")
+      fi
+    done < <(grep -l -F -- "${name}" "${dir}"/*.jsonl 2> /dev/null || true)
+  done
 
   if (( ${#wrote[@]} > 0 )); then
     printf 'transcript  %s\n' "${wrote[@]}"
@@ -247,21 +309,23 @@ dispatches::_guess_transcripts() {
 }
 
 #@/private
- # Name of the running session with a given id, for cross-session messaging.
+ # Name of the running session with a given id.
  #
- # Reads the local session registry, one JSON file per live process named
- # for its pid. A session keeps its id across a resume but not its pid, so
- # the lookup goes by id and then checks the process is still there.
+ # Reads a config directory's session registry, one JSON file per live
+ # process named for its pid. A session keeps its id across a resume but
+ # not its pid, so the lookup goes by id and then checks the process is
+ # still there.
  #
  # @operand <session>      Session id
+ # @operand <config-dir>   Claude Code state directory to look in
  #
  # @stdout                 Session name; nothing if it isn't running
  ##
 dispatches::_live_name() {
-  local session="${1}" file content pid
+  local session="${1}" home="${2}" file content pid
   local name_re='"name":"([^"]*)"'
 
-  for file in "${CLAUDE_HOME}/sessions"/*.json; do
+  for file in "${home}/sessions"/*.json; do
     [[ -f "${file}" ]] || continue
     content="$(< "${file}")"
     [[ "${content}" == *"\"sessionId\":\"${session}\""* ]] || continue
@@ -369,15 +433,24 @@ dispatches::hook() {
  # Report how to reach the session that wrote a dispatch.
  #
  # Prints one "key value" line per fact it can establish and leaves out the
- # rest. `live` appears only while that session is still running, and its
- # value is the name to address it by.
+ # rest:
+ #
+ #   session      the sender's session id, or "unknown"
+ #   from         the sender's repo
+ #   transcript   the sender's transcript
+ #   transcript?  a transcript that mentions the dispatch; a guess
+ #   live         the sender is running and reachable by this name
+ #   running      the sender is running under another config directory,
+ #                where cross-session messaging from here can't reach it
+ #   boundary     the other config directory, when anything above was
+ #                found there instead of in this session's own
  #
  # @env     CLAUDE_PROJECT_DIR  Project root; falls back to $PWD
  # @env     CLAUDE_CONFIG_DIR   Claude Code state; falls back to ~/.claude
  #
  # @operand <file>         Dispatch file, absolute or relative to the root
  #
- # @stdout                 session, from, transcript and live lines
+ # @stdout                 The lines above
  # @stderr                 Message when the file can't be found
  #
  # @exit    0              Reported
@@ -385,7 +458,9 @@ dispatches::hook() {
  ##
 dispatches::origin() {
   local file="${1:-}" root="${CLAUDE_PROJECT_DIR:-${PWD}}"
-  local session from transcript live
+  local session from config own dir found name
+  local transcripts="" live="" running="" boundary=""
+  local -a dirs=()
 
   [[ -f "${file}" ]] || file="${root}/${file}"
   if [[ ! -f "${file}" ]]; then
@@ -395,20 +470,46 @@ dispatches::origin() {
 
   session="$(dispatches::_field "${file}" session || true)"
   from="$(dispatches::_field "${file}" from || true)"
+  config="$(dispatches::_field "${file}" config || true)"
+  [[ "${session}" == "unknown" ]] && session=""
+  [[ "${config}" == "unknown" ]] && config=""
+  config="${config/#\~/${HOME}}"
+
+  own="$(dispatches::_realdir "${CLAUDE_HOME}")"
+  while IFS= read -r dir; do
+    [[ -n "${dir}" ]] && dirs+=("${dir}")
+  done < <(dispatches::_config_dirs "${config}" "${from}")
+
+  for dir in ${dirs[@]+"${dirs[@]}"}; do
+    found=""
+    if [[ -n "${session}" ]]; then
+      found="$(dispatches::_transcript "${session}" "${dir}")"
+      [[ -n "${found}" ]] && found="transcript  ${found}"
+      name="$(dispatches::_live_name "${session}" "${dir}")"
+      if [[ -n "${name}" && "${dir}" == "${own}" ]]; then
+        live="${name}"
+      elif [[ -n "${name}" ]]; then
+        running="${name}"
+      fi
+    elif [[ -n "${from}" ]]; then
+      found="$(dispatches::_guess_transcripts "${file}" "${from}" "${dir}")"
+      name=""
+    fi
+
+    [[ -n "${found}" ]] && transcripts+="${found}"$'\n'
+    if [[ "${dir}" != "${own}" && -n "${found}${name}" ]]; then
+      boundary="${dir}"
+    fi
+    # A session lives in one config directory; stop at the first hit.
+    [[ -n "${session}" && -n "${found}${name}" ]] && break
+  done
 
   printf 'session     %s\n' "${session:-unknown}"
   [[ -n "${from}" ]] && printf 'from        %s\n' "${from}"
-
-  if [[ -z "${session}" || "${session}" == "unknown" ]]; then
-    [[ -n "${from}" ]] && dispatches::_guess_transcripts "${file}" "${from}"
-    return 0
-  fi
-
-  transcript="$(dispatches::_transcript "${session}")"
-  [[ -n "${transcript}" ]] && printf 'transcript  %s\n' "${transcript}"
-
-  live="$(dispatches::_live_name "${session}")"
+  [[ -n "${transcripts}" ]] && printf '%s' "${transcripts}"
   [[ -n "${live}" ]] && printf 'live        %s\n' "${live}"
+  [[ -n "${running}" ]] && printf 'running     %s\n' "${running}"
+  [[ -n "${boundary}" ]] && printf 'boundary    %s\n' "${boundary}"
   return 0
 }
 
