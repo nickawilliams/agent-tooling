@@ -242,7 +242,7 @@ test('the band lists the open threads on every surface', async ($, on) => {
     )
     expect(await band.find({ type: 'Button', key: 'band-1' })).toBeDefined()
     expect((await band.find({ type: 'Text', text: /Merge now/ }))?.text).toBe(
-      'Merge now or wait?',
+      ' — Merge now or wait?',
     )
     // Only open threads are listed until `/ot` asks for more.
     expect(await band.find({ type: 'Button', key: 'band-2' })).toBeUndefined()

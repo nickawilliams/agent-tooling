@@ -53,8 +53,10 @@ const isRegistry = (value: unknown): value is Registry =>
   typeof (value as Registry).next === 'number'
 
 const BAND_ROWS = 8
-// Rows sit one column in from the summary line.
-const ROW_INDENT = 1
+// Rows sit two columns in from the summary line, and read as the reply
+// block's bullets do: the handle, an em dash, the text.
+const ROW_INDENT = 2
+const ROW_DASH = ' — '
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
 // The pane this plugin opened until 2026-12-01; closed where one is left.
@@ -407,7 +409,7 @@ export const register: Register = on => {
     const rows = ordered.slice(0, BAND_ROWS)
     const hidden = ordered.length - rows.length
     const gutter = handleWidth(rows)
-    const room = e.props.bodyColumns - ROW_INDENT - gutter - 1
+    const room = e.props.bodyColumns - ROW_INDENT - gutter - ROW_DASH.length
     const indent = ' '.repeat(ROW_INDENT)
 
     // A blank row above sets the band apart from the transcript's last line.
@@ -432,8 +434,11 @@ export const register: Register = on => {
               {indent}
               <Text color={isOpen ? HANDLE_COLOR : undefined} dimColor={!isOpen}>
                 {handle(thread.n).padEnd(gutter)}
-              </Text>{' '}
-              <Text dimColor={!isOpen}>{fitted(text, room)}</Text>
+              </Text>
+              <Text dimColor={!isOpen}>
+                {ROW_DASH}
+                {fitted(text, room)}
+              </Text>
             </Button>
           )
         })}
