@@ -1212,3 +1212,13 @@ and counts the rest on the last line; 0, the default, leaves a tall band
 to Claude Code's scrolling. Also seen by trial: a pane opened inline
 sits directly above the band, and the AskUserQuestion dialog replaces
 both the band and the prompt while it is up.
+
+**Nerd Font icons** (2026-12-01). A `nerd_font` setting, off by default,
+swaps the state marks for Octicons from a Nerd Font: U+F444 open, U+F46A
+waiting, U+F461 parked, U+F42E closed, picked by eye in the terminal.
+They apply only where a terminal draws, since an app uses its own font,
+and to the first line of a printed record. Also found by trial: the
+band takes raw colors (hex, `rgb()`, `ansi256()`) for text, background,
+and border beside theme keys, and a color it can't read stops the whole
+band drawing with no error, so a color setting would have to be checked
+first.

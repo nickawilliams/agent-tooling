@@ -690,3 +690,35 @@ test('/ot OT7 prints a record a person can read', () => {
   expect(lines.at(-2)).toMatch(/^> - \w{3} \d+ \d\d:\d\d  opened$/)
   expect(lines.at(-1)).toMatch(/^> - \w{3} \d+ \d\d:\d\d  parked$/)
 })
+
+test(
+  'nerd_font swaps the state marks in the terminal only',
+  { options: { nerd_font: true } },
+  async ($, on) => {
+    const stored = applyOps(
+      emptyRegistry('session-n', 0),
+      [{ action: 'open', text: 'Open one.' }],
+      1,
+    ).registry
+    mock.store(on, { 'registry:session-n': stored })
+    mock.clock(on, { now: 2_000 })
+    on('session.id', () => ({ value: 'session-n' }))
+    on('session.surfaces', () => ({ value: ['terminal'] }))
+    on('tool.register', () => ({ value: { tool: TOOL } }))
+    on('command.register', () => ({ value: { command: 'ot' } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+    for (const [surface, mark] of [
+      ['terminal', '\uf444'],
+      ['desktop', '●'],
+    ] as const) {
+      const band = await $.ui.mount({ ...BAND, surface })
+      expect(
+        await band.find({ type: 'Text', text: new RegExp(`^${mark}$`, 'u') }),
+      ).toBeDefined()
+      await band.unmount()
+    }
+  },
+)

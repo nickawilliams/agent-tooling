@@ -13,6 +13,7 @@ import {
   detail,
   detailsOf,
   fitted,
+  NERD_GLYPH,
   STATE_GLYPH,
   withinLines,
   wrappedLines,
@@ -276,6 +277,9 @@ export const register: Register = (on, options) => {
   // The `max_lines` setting: the most lines of threads the band draws, with
   // the rest counted on its last line. 0 leaves the height to the engine.
   const maxLines = Math.max(0, Math.floor(Number(options.max_lines ?? 0)) || 0)
+  // The `nerd_font` setting: the state marks come from a Nerd Font. Only a
+  // terminal draws in the person's own font, so an app keeps the plain marks.
+  const hasNerdFont = options.nerd_font === true
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
     options.press_action === 'cite' ? 'cite' : 'answer'
@@ -455,7 +459,12 @@ export const register: Register = (on, options) => {
       const isTerminalOnly = surfaces.length === 1 && surfaces[0] === 'terminal'
 
       return {
-        text: detailsOf(registry, handles, isTerminalOnly),
+        text: detailsOf(
+          registry,
+          handles,
+          isTerminalOnly,
+          hasNerdFont && isTerminalOnly ? NERD_GLYPH : STATE_GLYPH,
+        ),
         isTextDisplayOnly: true,
       }
     }
@@ -515,6 +524,7 @@ export const register: Register = (on, options) => {
       gutter -
       COLUMN_GAP -
       (hasGlyphs ? GLYPH_COLUMNS + COLUMN_GAP : 0)
+    const glyphOf = hasNerdFont && isGrid ? NERD_GLYPH : STATE_GLYPH
     const prefixed = (thread: Thread): string =>
       hasGlyphs || thread.state === 'open'
         ? thread.text
@@ -566,7 +576,7 @@ export const register: Register = (on, options) => {
             {hasGlyphs && (
               <Box flexShrink={0}>
                 <Text color={handleColor(thread)} dimColor={isDimmed(thread, true)}>
-                  {STATE_GLYPH[thread.state]}
+                  {glyphOf[thread.state]}
                 </Text>
               </Box>
             )}
@@ -614,7 +624,7 @@ export const register: Register = (on, options) => {
                 color={handleColor(thread)}
                 dimColor={isDimmed(thread, isGrid)}
               >
-                {STATE_GLYPH[thread.state]}
+                {glyphOf[thread.state]}
               </Text>
             ))}
             {unseen !== '' && <Text> </Text>}

@@ -299,6 +299,19 @@ export const STATE_GLYPH: Record<ThreadState, string> = {
   closed: '✓',
 }
 
+/**
+ * The same marks from a Nerd Font, for a terminal whose font has them (the
+ * `nerd_font` setting). All four are from the Octicons block, chosen by eye;
+ * one set keeps their weight and width alike. Written as escapes because
+ * most editors and diffs can't draw them.
+ */
+export const NERD_GLYPH: Record<ThreadState, string> = {
+  open: '\uf444',
+  waiting: '\uf46a',
+  parked: '\uf461',
+  closed: '\uf42e',
+}
+
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
 
 /** A moment in the reader's own time zone, such as `Dec 1 15:04`. */
@@ -326,7 +339,11 @@ const PAST: Record<string, string> = {
  * The transcript draws a command's output as Markdown, so the handle and the
  * labels are bold and the history is a list.
  */
-export const card = (thread: Thread, isTerminal = false): string => {
+export const card = (
+  thread: Thread,
+  isTerminal = false,
+  glyphs: Record<ThreadState, string> = STATE_GLYPH,
+): string => {
   // Markdown has no dim, so the history is dimmed with the terminal's own
   // code, and only where a terminal is the one drawing it.
   const dim = (text: string): string =>
@@ -361,7 +378,7 @@ export const card = (thread: Thread, isTerminal = false): string => {
   return [
     // Inline code is drawn in a theme color, the nearest a command's output
     // has to the accent the band gives a handle.
-    `**\`${STATE_GLYPH[thread.state]} ${handle(thread.n)}\`** · ${standing}`,
+    `**\`${glyphs[thread.state]} ${handle(thread.n)}\`** · ${standing}`,
     ...body,
   ].join('\n')
 }
@@ -398,6 +415,7 @@ export const detailsOf = (
   registry: Registry,
   handles: readonly number[],
   isTerminal = false,
+  glyphs: Record<ThreadState, string> = STATE_GLYPH,
 ): string =>
   '\n' +
   handles
@@ -406,7 +424,7 @@ export const detailsOf = (
 
       return thread === undefined
         ? `${handle(n)}: no such thread. The next handle is ${handle(registry.next)}.`
-        : card(thread, isTerminal)
+        : card(thread, isTerminal, glyphs)
     })
     .join('\n\n')
 

@@ -71,6 +71,12 @@
       "title": "Most lines of threads in the band",
       "description": "The band stops listing threads once they would take more than this many lines, and counts the rest on its last line. 0 sets no limit and leaves a tall band to Claude Code, which scrolls it.",
       "default": 0
+    },
+    "nerd_font": {
+      "type": "boolean",
+      "title": "Use Nerd Font icons",
+      "description": "Draw each thread state with an icon from a Nerd Font, in the terminal. Turn it on only if your terminal font is a Nerd Font; otherwise the icons show as empty boxes.",
+      "default": false
     }
   }
 }
