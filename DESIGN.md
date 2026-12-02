@@ -1197,3 +1197,18 @@ cutting it to one. Wrapped rows differ in height, so in the terminal
 each thread is a row of its own with the mark and padded handle as
 fixed-width cells; the apps keep the stacked one-line columns and still
 cut, since their columns only line up while every row is one line tall.
+
+**Record and line cap** (2026-12-01). A command's output is drawn as
+Markdown, found by trial with a throwaway mod, so the record `/ot OT7`
+prints is formatted: the mark and handle bold and as inline code (which
+takes a theme color), the state in italics, and the text, context, and
+history in a block quote, whose bar holds on wrapped lines where an
+indent of spaces does not. History is dimmed with the terminal's own
+code, only when the terminal is the one surface attached. The output
+starts with an empty line so the plugin's name, which the transcript
+puts first, doesn't offset the first line. A `max_lines` setting caps
+the lines of threads the band draws, by an estimate of where each wraps,
+and counts the rest on the last line; 0, the default, leaves a tall band
+to Claude Code's scrolling. Also seen by trial: a pane opened inline
+sits directly above the band, and the AskUserQuestion dialog replaces
+both the band and the prompt while it is up.

@@ -13,6 +13,9 @@ import {
   detail,
   detailsOf,
   fitted,
+  STATE_GLYPH,
+  withinLines,
+  wrappedLines,
   emptyRegistry,
   handleWidth,
   hiddenCounts,
@@ -64,15 +67,9 @@ const TITLE_COLOR = 'text'
 // Dimming has one level, so a closed row goes a step further than a
 // waiting or parked one by being dimmed from the theme's faintest gray.
 const CLOSED_COLOR = 'subtle'
-// One mark per state for the band's first column (the `state_style` setting).
+// The band's first column is one mark per state (the `state_style` setting).
 // Each is a single cell wide in a terminal and has no emoji form, which the
 // likelier marks (a pause sign, an hourglass) don't manage.
-const STATE_GLYPH: Record<ThreadState, string> = {
-  open: '●',
-  waiting: '⧗',
-  parked: '○',
-  closed: '✓',
-}
 const GLYPH_COLUMNS = 1
 
 // In a terminal the dim attribute overrides the color beneath it, so a
@@ -276,6 +273,9 @@ export const register: Register = (on, options) => {
   // The `text_overflow` setting: a thread too long for its row wraps onto
   // more lines, or is cut to one with an ellipsis.
   const wrapsText = options.text_overflow !== 'truncate'
+  // The `max_lines` setting: the most lines of threads the band draws, with
+  // the rest counted on its last line. 0 leaves the height to the engine.
+  const maxLines = Math.max(0, Math.floor(Number(options.max_lines ?? 0)) || 0)
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
     options.press_action === 'cite' ? 'cite' : 'answer'
@@ -450,7 +450,14 @@ export const register: Register = (on, options) => {
     const handles = parseHandles(args)
 
     if (handles !== undefined) {
-      return { text: detailsOf(registry, handles), isTextDisplayOnly: true }
+      // The terminal's dim code would show as stray characters in an app.
+      const surfaces = await $.session.surfaces()
+      const isTerminalOnly = surfaces.length === 1 && surfaces[0] === 'terminal'
+
+      return {
+        text: detailsOf(registry, handles, isTerminalOnly),
+        isTextDisplayOnly: true,
+      }
     }
 
     const { rest, sort } = parseSort(args, defaultSort)
@@ -496,18 +503,33 @@ export const register: Register = (on, options) => {
 
     const { Box, Button, Text } = $.ui.resolve(e)
 
-    // One row per listed thread. A band taller than its slot is the engine's
-    // to scroll.
-    const rows = ordered(listed, await read($, rowSort))
-    const gutter = handleWidth(rows)
+    // One row per listed thread, up to the `max_lines` budget when one is
+    // set. Without one, a band taller than its slot is the engine's to
+    // scroll.
+    const isGrid = e.surface === 'terminal'
+    const sorted = ordered(listed, await read($, rowSort))
+    const gutter = handleWidth(sorted)
+    const room =
+      e.props.bodyColumns -
+      FRAME_COLUMNS -
+      gutter -
+      COLUMN_GAP -
+      (hasGlyphs ? GLYPH_COLUMNS + COLUMN_GAP : 0)
+    const prefixed = (thread: Thread): string =>
+      hasGlyphs || thread.state === 'open'
+        ? thread.text
+        : `(${thread.state}) ${thread.text}`
+    const rows = withinLines(
+      sorted,
+      thread =>
+        isGrid && wrapsText ? wrappedLines(prefixed(thread), room) : 1,
+      maxLines,
+    )
     // Under the rows, one line counts the threads not on show, by state:
     // those the filter leaves out and those that didn't fit. It starts in
     // the text column, under the thread texts.
     const unseen = hiddenCounts(registry, rows, filter)
-    const label = (thread: Thread): string =>
-      hasGlyphs || thread.state === 'open'
-        ? thread.text
-        : `(${thread.state}) ${thread.text}`
+    const label = prefixed
     const handleColor = (thread: Thread): string | undefined =>
       thread.state === 'open'
         ? HANDLE_COLOR
@@ -526,15 +548,8 @@ export const register: Register = (on, options) => {
     //
     // The terminal is a grid of cells, so there each text is cut to the room
     // by hand; an app draws in its own type and cuts each row itself.
-    const isGrid = e.surface === 'terminal'
 
     const nothing = `Nothing ${filter.join(', ')}.`
-    const room =
-      e.props.bodyColumns -
-      FRAME_COLUMNS -
-      gutter -
-      COLUMN_GAP -
-      (hasGlyphs ? GLYPH_COLUMNS + COLUMN_GAP : 0)
     const body = rows.length === 0 ? (
       <Box flexDirection="column">
         <Text dimColor>{nothing}</Text>

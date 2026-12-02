@@ -8,7 +8,10 @@ import {
   citedHandles,
   emptyRegistry,
   fitted,
+  card,
   hiddenCounts,
+  withinLines,
+  wrappedLines,
   normalized,
   ordered,
   parseFilter,
@@ -413,13 +416,13 @@ test('/ot sets what the band lists and stays out of the transcript', async ($, o
   expect(await drawn('band-2')).toBe(false)
 
   // One thread is always printed: nothing else shows its context and history.
-  expect((await run('OT1')).text).toContain('`OT1` — Still open.')
-  expect((await run('1')).text).toContain('`OT1` — Still open.')
+  expect((await run('OT1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
+  expect((await run('1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
 
   // Several at once, written as they would be mid-sentence.
   const several = (await run('OT1, OT2 and OT9')).text ?? ''
-  expect(several).toContain('`OT1` — Still open.')
-  expect(several).toContain('`OT2` — Done.')
+  expect(several).toContain('**`● OT1`** · *open*\n> Still open.')
+  expect(several).toContain('**`✓ OT2`** · *closed:* done\n> Done.')
   expect(several).toContain('OT9: no such thread.')
   expect((await run('bogus')).text).toContain('Not "bogus"')
 
@@ -643,3 +646,47 @@ for (const [style, mark, prefix] of [
     },
   )
 }
+
+test('max_lines budgets wrapped lines, never emptying the band', () => {
+  expect(wrappedLines('one two three', 20)).toBe(1)
+  expect(wrappedLines('one two three', 7)).toBe(2)
+  expect(wrappedLines('one two three', 5)).toBe(3)
+  expect(wrappedLines('abcdefghij', 4)).toBe(3)
+
+  const registry = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'open', text: 'One.' },
+      { action: 'open', text: 'Two.' },
+      { action: 'open', text: 'Three.' },
+    ],
+    1,
+  ).registry
+  const two = () => 2
+
+  expect(withinLines(registry.threads, two, 0).length).toBe(3)
+  expect(withinLines(registry.threads, two, 4).length).toBe(2)
+  expect(withinLines(registry.threads, two, 5).length).toBe(2)
+  // A budget smaller than the first thread still shows it.
+  expect(withinLines(registry.threads, two, 1).length).toBe(1)
+})
+
+test('/ot OT7 prints a record a person can read', () => {
+  const registry = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'open', text: 'Pick a database.', context: 'Two candidates.' },
+      { action: 'park', handle: 1, reason: 'After the launch.' },
+    ],
+    1,
+  ).registry
+  const lines = card(registry.threads[0]!).split('\n')
+
+  expect(lines[0]).toBe('**`○ OT1`** · *parked:* After the launch.')
+  expect(lines[1]).toBe('> Pick a database.')
+  expect(lines).toContain('> **Context**')
+  expect(lines).toContain('> Two candidates.')
+  // The opening event doesn't repeat the text, nor the parking its reason.
+  expect(lines.at(-2)).toMatch(/^> - \w{3} \d+ \d\d:\d\d  opened$/)
+  expect(lines.at(-1)).toMatch(/^> - \w{3} \d+ \d\d:\d\d  parked$/)
+})

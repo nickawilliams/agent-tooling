@@ -291,6 +291,81 @@ export const detail = (thread: Thread): string =>
     .filter(line => line !== '')
     .join('\n')
 
+/** One mark per state: the band's first column and a record's first line. */
+export const STATE_GLYPH: Record<ThreadState, string> = {
+  open: '●',
+  waiting: '⧗',
+  parked: '○',
+  closed: '✓',
+}
+
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
+
+/** A moment in the reader's own time zone, such as `Dec 1 15:04`. */
+const stamp = (at: number): string => {
+  const date = new Date(at)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+
+  return `${MONTHS[date.getMonth()]} ${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+const PAST: Record<string, string> = {
+  open: 'opened',
+  import: 'imported',
+  update: 'reworded',
+  close: 'closed',
+  park: 'parked',
+  wait: 'waiting',
+  reopen: 'reopened',
+  need: 'reopened',
+}
+
+/**
+ * One thread as `/ot OT7` prints it for a person: a line saying which thread
+ * and where it stands, its text, then its context and history under labels.
+ * The transcript draws a command's output as Markdown, so the handle and the
+ * labels are bold and the history is a list.
+ */
+export const card = (thread: Thread, isTerminal = false): string => {
+  // Markdown has no dim, so the history is dimmed with the terminal's own
+  // code, and only where a terminal is the one drawing it.
+  const dim = (text: string): string =>
+    isTerminal ? `\u001b[2m${text}\u001b[22m` : text
+  const standing =
+    thread.reason === undefined
+      ? `*${thread.state}*`
+      : `*${thread.state}:* ${thread.reason}`
+  const events = thread.history.map(event => {
+    const did = PAST[event.action] ?? event.action
+    // An open or import event's note is the thread's own text, already shown.
+    const isRepeat =
+      event.note === undefined ||
+      event.note === thread.text ||
+      event.note === thread.reason
+
+    return `- ${dim(`${stamp(event.at)}  ${isRepeat ? did : `${did}: ${event.note}`}`)}`
+  })
+
+  // Everything under the first line is a block quote, which the transcript
+  // draws with a bar down its left edge on every line, wrapped ones too. So
+  // a record reads as one block, apart from its neighbors and from whatever
+  // else is on screen.
+  const body = [
+    thread.text,
+    ...(thread.context === undefined ? [] : ['', '**Context**', thread.context]),
+    '',
+    '**History**',
+    ...events,
+  ].map(line => (line === '' ? '>' : `> ${line}`))
+
+  return [
+    // Inline code is drawn in a theme color, the nearest a command's output
+    // has to the accent the band gives a handle.
+    `**\`${STATE_GLYPH[thread.state]} ${handle(thread.n)}\`** · ${standing}`,
+    ...body,
+  ].join('\n')
+}
+
 /** The session a rendered register names, to find it again after the id changes. */
 export const sessionOf = (text: string): string | undefined =>
   [...text.matchAll(/Register of session ([\w-]+)\./g)].at(-1)?.[1]
@@ -313,18 +388,25 @@ export const parseHandles = (args: string): number[] | undefined => {
     : undefined
 }
 
-/** The record of each named thread, or a line saying there is none. */
+/**
+ * The record of each named thread, or a line saying there is none. It starts
+ * on a line of its own: the transcript puts the plugin's name before the
+ * first line, which would otherwise push a record's first line out of step
+ * with the rest.
+ */
 export const detailsOf = (
   registry: Registry,
   handles: readonly number[],
+  isTerminal = false,
 ): string =>
+  '\n' +
   handles
     .map(n => {
       const thread = registry.threads.find(one => one.n === n)
 
       return thread === undefined
         ? `${handle(n)}: no such thread. The next handle is ${handle(registry.next)}.`
-        : detail(thread)
+        : card(thread, isTerminal)
     })
     .join('\n\n')
 
@@ -444,6 +526,56 @@ export const hiddenCounts = (
   ].filter(count => count !== '')
 
   return counts.length === 0 ? '' : `+ ${counts.join(', ')}`
+}
+
+/**
+ * How many lines a text takes when wrapped at word breaks to a width. It is
+ * an estimate of what the terminal will draw, close enough to budget rows.
+ */
+export const wrappedLines = (text: string, columns: number): number => {
+  const width = Math.max(1, columns)
+  let lines = 1
+  let used = 0
+
+  for (const word of text.split(/\s+/).filter(part => part !== '')) {
+    // A word longer than the row is broken across rows of its own.
+    const length = word.length
+    const needed = used === 0 ? length : used + 1 + length
+
+    if (needed <= width) {
+      used = needed
+    } else {
+      lines += used === 0 ? 0 : 1
+      lines += Math.ceil(length / width) - 1
+      used = length % width || width
+    }
+  }
+
+  return lines
+}
+
+/**
+ * The threads that fit a budget of lines, from the top, given how many lines
+ * each takes. A budget of 0 is no limit. The first thread always shows, so a
+ * small budget never empties the band.
+ */
+export const withinLines = (
+  threads: readonly Thread[],
+  linesOf: (thread: Thread) => number,
+  budget: number,
+): readonly Thread[] => {
+  if (budget <= 0) return threads
+
+  let used = 0
+  const kept: Thread[] = []
+
+  for (const thread of threads) {
+    used += linesOf(thread)
+    if (kept.length > 0 && used > budget) break
+    kept.push(thread)
+  }
+
+  return kept
 }
 
 /** How the band orders its rows: grouped by state, or by handle number. */

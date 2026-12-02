@@ -1,7 +1,7 @@
 {
   "name": "open-threads",
   "version": "0.1.0",
-  "description": "Keep the Open Threads register in a per-session store: stable OT handles, thread states, a pane, and /ot",
+  "description": "Keep the Open Threads register in a per-session store: stable OT handles, thread states, a band above the prompt, and /ot",
   "author": {
     "name": "nickawilliams"
   },
@@ -65,6 +65,12 @@
         "truncate"
       ],
       "default": "wrap"
+    },
+    "max_lines": {
+      "type": "number",
+      "title": "Most lines of threads in the band",
+      "description": "The band stops listing threads once they would take more than this many lines, and counts the rest on its last line. 0 sets no limit and leaves a tall band to Claude Code, which scrolls it.",
+      "default": 0
     }
   }
 }
