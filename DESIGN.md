@@ -577,8 +577,9 @@ is subordinated and both still answer to the bare `/dispatch` and `/pickup`
   points at the script in the local checkout. This is the one place the
   plugin's install path leaks out; acceptable because the wrapper is
   machine-specific glue that already lives outside the repo.
-- No `userConfig`: the queue lives in each repo's `.claude/dispatches/`, with
-  no per-user values to set.
+- No `userConfig` at first: the queue lives in each repo's
+  `.claude/dispatches/`, with no per-user values to set. One setting
+  arrived later, below.
 - *Added 2026-12-02.* A dispatch points back at the session that wrote it.
   `dispatch` records `CLAUDE_CODE_SESSION_ID` in the frontmatter (it had
   named `CLAUDE_SESSION_ID`, which the shell never sets, so every dispatch
@@ -600,6 +601,14 @@ is subordinated and both still answer to the bare `/dispatch` and `/pickup`
   here can change that: `ListAgents` lists only sessions under its own
   config directory, so a sender running elsewhere is reported as `running`
   rather than `live`.
+- *Added 2026-12-02.* Asking at the boundary is the
+  `cross_config_transcripts` setting, `ask` by default and `read` to skip
+  the question. The two cases the lookup can't bridge are named rather
+  than chased. A dispatch records `host`, and one written on another
+  machine is reported as `elsewhere`, with no lookup of running sessions,
+  because a synced registry names the other machine's processes. When no
+  transcript turns up, `origin` lists the config directories it
+  `searched`, so a directory it didn't know about is a visible gap.
 
 ### `work` plugin
 

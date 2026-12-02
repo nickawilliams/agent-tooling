@@ -67,7 +67,10 @@ denies an `smtp_send_message` call that carries hand-built threading
 headers, pointing at `smtp_reply_message` instead.
 
 `relay` ships a `SessionStart` hook that announces work dispatched to a repo
-and still waiting there. Its oh-my-posh status-line count is separate glue
+and still waiting there. Its one setting, `cross_config_transcripts`,
+decides whether `/pickup` asks before reading the sending session's
+transcript from another Claude Code config directory (`ask`, the default)
+or reads it outright (`read`). Its oh-my-posh status-line count is separate glue
 at `~/.config/oh-my-posh/claude-statusline.sh`, pointed at the script in
 this checkout.
 

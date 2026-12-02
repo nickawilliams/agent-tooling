@@ -122,16 +122,31 @@ own.
   only reaches sessions under this one. Don't try the name. Use the
   transcript, and if the gap needs the session itself, tell the user it is
   still open under that name so they can ask it there.
-- **`boundary <dir>`: ask before reading.** Everything `origin` found sits
-  in another config directory, which usually means another account: a work
-  setup sending to a personal one, or the reverse. The dispatch was
-  written to cross that line; the rest of that conversation wasn't. Before
-  opening a transcript there, tell the user which directory it is in and
-  what you want from it, and read it only on a yes. Take the answer to
-  your question and leave the rest where it is.
-- **No transcript line.** The dispatch predates session tracking, came
-  from another machine, or its transcript has been cleaned up. Say so, and
-  treat the unclear point as a question for the user.
+- **`boundary <dir>`: another config directory.** Everything `origin`
+  found sits outside this session's own config directory, which usually
+  means another account: a work setup sending to a personal one, or the
+  reverse. The dispatch was written to cross that line; the rest of that
+  conversation wasn't. What to do is the `cross_config_transcripts`
+  setting, currently `${user_config.cross_config_transcripts}`:
+
+  - `ask`, the default, and what an empty value or a literal
+    `${user_config…}` placeholder means: before opening a transcript
+    there, tell the user which directory it is in and what you want from
+    it, and read it only on a yes.
+  - `read`: read it as you would one of this directory's own.
+
+  Either way, take the answer to your question and leave the rest where it
+  is.
+- **`elsewhere <host>`: written on another machine.** The dispatch arrived
+  with a synced repo; the session that wrote it is on that machine and
+  can't be messaged from this one. A transcript line can still appear,
+  when the sender's config directory syncs too.
+- **No transcript line.** `origin` prints a `searched` line for each
+  config directory it looked in. The transcript is on another machine
+  (`elsewhere`), under a config directory not in that list, or old enough
+  to have been cleaned up. Say which it looks like, and treat the unclear
+  point as a question for the user. If they name the config directory,
+  look for `projects/*/<session>.jsonl` under it.
 
 What comes back from either source is the originating session's
 understanding at the time it wrote the dispatch, and as stale as the

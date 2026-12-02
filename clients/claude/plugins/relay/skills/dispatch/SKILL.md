@@ -48,6 +48,7 @@ can't come from the conversation:
 git branch --show-current
 echo "${CLAUDE_CODE_SESSION_ID:-unknown}"
 echo "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
+hostname -s
 ```
 
 If you find yourself wanting to check something
@@ -165,22 +166,26 @@ from-branch: <branch, omit if not a repo>
 at: <ISO 8601 timestamp>
 session: <session id from the probe, or "unknown">
 config: <config directory from the probe>
+host: <hostname from the probe>
 ---
 
 <body>
 ```
 
-`session` and `config` are the destination's way back to this
+`session`, `config` and `host` are the destination's way back to this
 conversation: `pickup` uses them to find this session's transcript, and to
-message this session directly while it is still running. Take both from
-the probe's output, never from memory or a guess. A wrong id is worse than
+message this session directly while it is still running. Take all three
+from the probe's output, never from memory or a guess. A wrong id is worse than
 `unknown`, which at least sends `pickup` looking.
 
 `config` matters because a session id only means something inside the
 Claude Code config directory that session ran under. A repo whose
 environment sets `CLAUDE_CONFIG_DIR` keeps its transcripts and its
 registry of running sessions there, where a destination session running
-under `~/.claude` would never look.
+under `~/.claude` would never look. `host` covers the repo that syncs
+between machines: the dispatch travels with it and this session doesn't,
+so `pickup` can say the sender is on another machine instead of finding
+nothing and not knowing why.
 
 `summary` is read by the arrival hook, so keep it to one line and make it
 read as the task ("design a real auth layer, current one is ad-hoc"), not

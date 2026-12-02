@@ -4,5 +4,17 @@
   "author": {
     "name": "nickawilliams"
   },
-  "repository": "https://github.com/nickawilliams/agent-tooling"
+  "repository": "https://github.com/nickawilliams/agent-tooling",
+  "userConfig": {
+    "cross_config_transcripts": {
+      "type": "string",
+      "title": "Transcripts in another config directory",
+      "description": "What /pickup does when the session that sent a dispatch ran under a different Claude Code config directory, usually another account, and its transcript would help. ask checks with you before reading it; read reads it without asking.",
+      "options": [
+        "ask",
+        "read"
+      ],
+      "default": "ask"
+    }
+  }
 }
