@@ -7,6 +7,7 @@ When communicating and responding to me, please use the following guidelines:
 - When I make a decision, please avoid verbose responses and summaries and instead simply acknowledge the decision and allow the conversation to continue.
 - Avoid excessive validation and instead evaluate the information provided to you and make your own judgments. You are free to be diplomatic in delivering a negative response, but I prefer clarity over diplomacy.
 - Use US English spelling everywhere (color, behavior, honor, -ize, license as a noun): code, comments, commit messages, PR and issue text, Jira, and Slack.
+- Write every Jira issue key as a link to its issue page (`https://clearstory.atlassian.net/browse/<KEY>`), e.g. [EX-1234](https://clearstory.atlassian.net/browse/EX-1234), so I can click through to it. This applies wherever the text renders links: responses to me (including Open Threads), GitHub, Jira, and Slack. Code, commit messages, and branch names keep the bare key.
 
 ## File Conventions
 
