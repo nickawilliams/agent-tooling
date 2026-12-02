@@ -53,6 +53,8 @@ const isRegistry = (value: unknown): value is Registry =>
 
 const BAND_OPEN = 5
 const BAND_ROWS = 8
+// Rows sit one column in from their heading or summary line.
+const ROW_INDENT = 1
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
 const PANE_MIN_COLUMNS = 32
@@ -414,7 +416,7 @@ export const register: Register = on => {
           <Box flexDirection="column" marginBottom={1}>
             <Text bold>{title}</Text>
             {threads.map(thread => (
-              <Box flexDirection="row">
+              <Box flexDirection="row" paddingLeft={ROW_INDENT}>
                 <Box width={gutter} flexShrink={0}>
                   <Button
                     key={`pane-${thread.n}`}
@@ -475,7 +477,8 @@ export const register: Register = on => {
     const quiet = [...waiting, ...parked].slice(0, BAND_ROWS - listed.length)
     const hidden = liveCount(registry) - listed.length - quiet.length
     const gutter = handleWidth([...listed, ...quiet])
-    const room = e.props.bodyColumns - gutter - 1
+    const room = e.props.bodyColumns - ROW_INDENT - gutter - 1
+    const indent = ' '.repeat(ROW_INDENT)
 
     return (
       <Box flexDirection="column">
@@ -489,6 +492,7 @@ export const register: Register = on => {
             plain
             onPress={() => showDetail($, thread.n)}
           >
+            {indent}
             <Text color={HANDLE_COLOR}>
               {handle(thread.n).padEnd(gutter)}
             </Text>{' '}
@@ -502,6 +506,7 @@ export const register: Register = on => {
             dimColor
             onPress={() => showDetail($, thread.n)}
           >
+            {indent}
             <Text dimColor>{handle(thread.n).padEnd(gutter)}</Text>{' '}
             <Text dimColor>
               {fitted(`${thread.state}: ${thread.text}`, room)}
