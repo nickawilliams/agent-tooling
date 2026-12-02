@@ -1113,10 +1113,11 @@ showed three times: in the pane, in the band, and in the transcript row
 `/ot` printed. Now each view yields to the fuller one. `/ot` prints
 nothing when the pane was placed and prints the list only where it
 wasn't (a narrow terminal, a surface without panes); `/ot all` shows
-closed threads in the pane instead of the transcript; and the band
-drops its thread rows while the pane is open, tracked through
-`$.ui.open`'s `isPlaced` and the `ui.close` event. `/ot <n>` still
-prints, since nothing else shows a thread's context and history. One
-known gap: a pane the engine drops on its own (`unload`) raises no
-event the plugin hears, so the band can stay on its summary line until
-the next `/ot`.
+closed threads in the pane instead of the transcript. `/ot <n>` still
+prints, since nothing else shows a thread's context and history. 
+The band is the exception, the same day: it briefly dropped its thread
+rows while the pane was open, and also capped them by the height the
+engine reported. Both went, because the band is the view that stands in
+for the block replies used to end with, and it has to show the open
+threads whatever else is on screen. A band taller than its slot is the
+engine's to scroll.

@@ -430,21 +430,17 @@ export const register: Register = on => {
       .map(([count, label]) => `${count} ${label}`)
       .join(' · ')
 
-    // One row per open thread under the summary, cut to the band's width so
-    // each stays a single row; the rest are counted, and `/ot` shows them.
-    // While the pane is open it lists them, and the band keeps to its summary.
-    const { isPaneOpen } = await read($, view)
-    const room = isPaneOpen
-      ? 0
-      : Math.max(0, Math.min(BAND_THREADS, e.props.maxRows - 2))
-    const listed = open.slice(0, room)
+    // The band is the standing view, so it lists the open threads whether or
+    // not the pane is open: one row each, cut to the band's width, the rest
+    // counted. A band taller than its slot is the engine's to scroll.
+    const listed = open.slice(0, BAND_THREADS)
     const more = open.length - listed.length
 
     return (
       <Box flexDirection="column">
         <Text dimColor>
           Open Threads: {summary} · /ot
-          {more > 0 && !isPaneOpen ? ` (${more} more open)` : ''}
+          {more > 0 ? ` (${more} more open)` : ''}
         </Text>
         {listed.map(thread => (
           <Text>{fitted(paneRow(thread), e.props.bodyColumns)}</Text>
