@@ -5,11 +5,11 @@ import type { Registry, Thread, ThreadState } from '../types'
 import { convention } from './convention'
 import {
   applyOps,
-  asNumber,
   block,
   byState,
   citedHandles,
   detail,
+  detailsOf,
   fitted,
   emptyRegistry,
   handleWidth,
@@ -18,6 +18,7 @@ import {
   liveCount,
   normalized,
   parseFilter,
+  parseHandles,
   registerForModel,
   sessionOf,
 } from './lib'
@@ -62,12 +63,13 @@ const HANDLE_COLOR = 'suggestion'
 // The pane this plugin opened until 2026-12-01; closed where one is left.
 const OLD_PANE = 'open-threads'
 
-// A pressed row prints its thread, as typing `/ot <n>` would. The command is
-// queued until the session is idle; one that can't be queued is let go.
-const showDetail = ($: Dollar, n: number): void => {
-  void $.command
-    .run({ command: COMMAND, args: String(n) })
-    .catch(() => undefined)
+// A pressed row prints its thread to the transcript, as `/ot OT<n>` does.
+// It can't go through the command: a plugin's own hooks don't hear a
+// command the plugin itself runs, so `/ot` run from here goes unanswered.
+const showDetail = async ($: Dollar, n: number): Promise<void> => {
+  const registry = await load($)
+
+  $.ui.log(detailsOf(registry, [n]))
 }
 
 // Session ids whose missing register has already been looked for in the
@@ -227,8 +229,8 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Choose which threads the band lists, or print one thread',
-      argumentHint: '[<n> | open | waiting | parked | closed | all]',
+        'Choose which threads the band lists, or print threads by handle',
+      argumentHint: '[OT<n>... | open | waiting | parked | closed | all]',
     })
     await load($)
     await sweep($)
@@ -336,25 +338,17 @@ export const register: Register = on => {
     const registry = await load($)
     const now = await $.clock.now()
     const args = e.args.trim()
-    const n = asNumber(args)
+    const handles = parseHandles(args)
 
-    if (n !== undefined) {
-      const thread = registry.threads.find(one => one.n === n)
-
-      return {
-        text:
-          thread === undefined
-            ? `${handle(n)}: no such thread. The next handle is ${handle(registry.next)}.`
-            : detail(thread),
-        isTextDisplayOnly: true,
-      }
+    if (handles !== undefined) {
+      return { text: detailsOf(registry, handles), isTextDisplayOnly: true }
     }
 
     const filter = parseFilter(args)
 
     if (filter === undefined) {
       return {
-        text: `/ot takes a thread number, or any of: open, waiting, parked, closed, all. Not "${args}".`,
+        text: `/ot takes thread handles such as OT7, or any of: open, waiting, parked, closed, all. Not "${args}".`,
         isTextDisplayOnly: true,
       }
     }

@@ -109,6 +109,8 @@ test('an import keeps the handle and lifts the high-water mark', () => {
   )
 
   expect(imported.registry.next).toBe(85)
+  // The closed one is history: it is not a change the turn has to report.
+  expect(imported.touched).toEqual([46])
   expect(
     applyOps(imported.registry, [{ action: 'import', handle: 46, text: 'x' }], 2)
       .lines,
@@ -217,6 +219,12 @@ const BAND = {
 } as const
 
 test('the band lists the open threads on every surface', async ($, on) => {
+  const logged: string[] = []
+  on('ui.log', (_, e) => {
+    logged.push(e.text)
+
+    return { value: undefined }
+  })
   const stored = applyOps(
     emptyRegistry('session-c', 0),
     [
@@ -247,9 +255,11 @@ test('the band lists the open threads on every surface', async ($, on) => {
     // Only open threads are listed until `/ot` asks for more.
     expect(await band.find({ type: 'Button', key: 'band-2' })).toBeUndefined()
 
-    // A press must never fail the band, whatever the host does with it.
+    // A press prints the thread's record as a transcript line.
     if (surface === 'terminal') {
+      logged.length = 0
       await band.press({ key: 'band-1' })
+      expect(logged.join('\n')).toContain('`OT1` — Merge now or wait?')
     }
 
     await band.unmount()
@@ -385,7 +395,14 @@ test('/ot sets what the band lists and stays out of the transcript', async ($, o
   expect(await drawn('band-2')).toBe(false)
 
   // One thread is always printed: nothing else shows its context and history.
+  expect((await run('OT1')).text).toContain('`OT1` — Still open.')
   expect((await run('1')).text).toContain('`OT1` — Still open.')
+
+  // Several at once, written as they would be mid-sentence.
+  const several = (await run('OT1, OT2 and OT9')).text ?? ''
+  expect(several).toContain('`OT1` — Still open.')
+  expect(several).toContain('`OT2` — Done.')
+  expect(several).toContain('OT9: no such thread.')
   expect((await run('bogus')).text).toContain('Not "bogus"')
 
   // With nothing drawing a band, the list goes to the transcript instead.

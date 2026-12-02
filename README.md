@@ -124,8 +124,9 @@ closed. A band above the prompt is the one view of it: a summary line,
 then one row per thread with the handle in the theme's accent color,
 open threads only by default. `/ot` chooses what the band lists: any of
 `open`, `waiting`, `parked`, `closed`, or `all`, and bare `/ot` goes
-back to the open ones. `/ot <n>` prints one thread with its context and
-history, and so does pressing its row. The list is printed in the
+back to the open ones. `/ot OT7` prints a thread with its context and
+history, several at once if several are named (`/ot OT3, OT4 and
+OT65`), and so does pressing a row. The list is printed in the
 transcript only where no band shows it. It replaced the "Open Threads"
 section of the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that

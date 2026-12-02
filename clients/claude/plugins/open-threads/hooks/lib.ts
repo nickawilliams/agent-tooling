@@ -157,7 +157,12 @@ export const applyOps = (
         history: [{ at: now, action: 'import', note: oneLine(text) }],
       })
       next = Math.max(next, n + 1)
-      touched.add(n)
+
+      // A thread imported already closed is history, not a change to report.
+      if (state !== 'closed') {
+        touched.add(n)
+      }
+
       lines.push(`Imported ${handle(n)} (${state}).`)
       continue
     }
@@ -289,6 +294,39 @@ export const detail = (thread: Thread): string =>
 /** The session a rendered register names, to find it again after the id changes. */
 export const sessionOf = (text: string): string | undefined =>
   [...text.matchAll(/Register of session ([\w-]+)\./g)].at(-1)?.[1]
+
+/**
+ * The handles `/ot`'s arguments name: `OT7`, or several (`OT3, OT4 and OT65`
+ * reads as three). A bare number is taken too. Anything else is no handle
+ * list, so the words can be read as a filter instead.
+ */
+export const parseHandles = (args: string): number[] | undefined => {
+  const words = args
+    .split(/[\s,]+/)
+    .filter(word => word !== '' && word.toLowerCase() !== 'and')
+  const numbers = words.map(word =>
+    /^(OT)?\d+$/i.test(word) ? asNumber(word) : undefined,
+  )
+
+  return words.length > 0 && numbers.every(n => n !== undefined)
+    ? [...new Set(numbers)]
+    : undefined
+}
+
+/** The record of each named thread, or a line saying there is none. */
+export const detailsOf = (
+  registry: Registry,
+  handles: readonly number[],
+): string =>
+  handles
+    .map(n => {
+      const thread = registry.threads.find(one => one.n === n)
+
+      return thread === undefined
+        ? `${handle(n)}: no such thread. The next handle is ${handle(registry.next)}.`
+        : detail(thread)
+    })
+    .join('\n\n')
 
 /** The handles a text cites, as numbers, in order and without repeats. */
 export const citedHandles = (text: string): number[] => [

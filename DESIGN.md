@@ -1145,3 +1145,12 @@ person has the band collapsed or no surface is attached, and `/ot <n>`
 always prints. What the pane sections above describe (width requests,
 `isPlaced`, the `ui.close` event) no longer applies; a pane left open
 by an earlier version is closed at session start.
+
+**Handles in `/ot`** (2026-12-01). `/ot` names threads the way messages
+do, `OT7`, and takes several: `/ot OT3, OT4 and OT65`. A bare number
+still works. A pressed row no longer runs `/ot` through
+`$.command.run`: a plugin's own hooks don't hear a command the plugin
+runs, so the press came back as "no command.run hook answered it". It
+prints the thread with `$.ui.log` instead. Threads imported already
+closed are no longer counted as changes the turn must report; the
+end-of-turn fallback had been appending them beneath answers.
