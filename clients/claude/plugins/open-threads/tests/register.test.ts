@@ -1,13 +1,18 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
+  answerLine,
   applyOps,
   block,
+  citation,
   citedHandles,
   emptyRegistry,
   fitted,
+  hiddenCounts,
   normalized,
+  ordered,
   parseFilter,
+  parseSort,
 } from '../hooks/lib'
 
 const TOOL = 'mcp__open-threads__threads'
@@ -219,11 +224,12 @@ const BAND = {
 } as const
 
 test('the band lists the open threads on every surface', async ($, on) => {
-  const logged: string[] = []
-  on('ui.log', (_, e) => {
-    logged.push(e.text)
+  const filled: string[] = []
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  on('prompt.fill', (_, e) => {
+    filled.push(`${e.mode}:${e.text}`)
 
-    return { value: undefined }
+    return { isFilled: true }
   })
   const stored = applyOps(
     emptyRegistry('session-c', 0),
@@ -245,21 +251,30 @@ test('the band lists the open threads on every surface', async ($, on) => {
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const band = await $.ui.mount({ ...BAND, surface })
 
-    expect((await band.find({ type: 'Text', text: /Open Threads/ }))?.text).toBe(
-      'Open Threads: 1 open · 1 waiting · /ot',
-    )
+    // In the terminal the title is spaced to break the border it sits in.
+    expect(
+      (await band.find({ type: 'Text', text: /Open Threads/ }))?.text?.trim(),
+    ).toBe('Open Threads')
     expect(await band.find({ type: 'Button', key: 'band-1' })).toBeDefined()
-    expect((await band.find({ type: 'Text', text: /Merge now/ }))?.text).toBe(
-      ' — Merge now or wait?',
-    )
+    expect(
+      (await band.find({ type: 'Text', text: /Merge now/ }))?.text?.trim(),
+    ).toBe('Merge now or wait?')
     // Only open threads are listed until `/ot` asks for more.
     expect(await band.find({ type: 'Button', key: 'band-2' })).toBeUndefined()
+    // The ones not listed are counted on a line under the rows.
+    expect((await band.find({ type: 'Text', text: /^\+ 1 waiting/ }))?.text).toBe(
+      '+ 1 waiting',
+    )
 
-    // A press prints the thread's record as a transcript line.
+    // Only the handle is a button, and a press writes it into the prompt.
+    expect(
+      await band.find({ type: 'Button', key: 'band-1-text' }),
+    ).toBeUndefined()
+
     if (surface === 'terminal') {
-      logged.length = 0
+      filled.length = 0
       await band.press({ key: 'band-1' })
-      expect(logged.join('\n')).toContain('`OT1` — Merge now or wait?')
+      expect(filled).toEqual(['replace:OT1: '])
     }
 
     await band.unmount()
@@ -389,6 +404,9 @@ test('/ot sets what the band lists and stays out of the transcript', async ($, o
   expect(await drawn('band-2')).toBe(true)
   expect(await drawn('band-3')).toBe(true)
 
+  // The sort flag is accepted beside a filter and prints nothing either.
+  expect((await run('all --sort=id')).text).toBeUndefined()
+
   // Bare, it goes back to the open threads alone.
   expect((await run('')).text).toBeUndefined()
   expect(await drawn('band-1')).toBe(true)
@@ -414,6 +432,177 @@ test('the filter words name states, in the register\'s order', () => {
   expect(parseFilter('')).toEqual(['open'])
   expect(parseFilter('parked, open')).toEqual(['open', 'parked'])
   expect(parseFilter('all')).toEqual(['open', 'waiting', 'parked', 'closed'])
+  expect(parseFilter('some')).toEqual(['open', 'waiting', 'parked'])
   expect(parseFilter('everything')).toBeUndefined()
 })
 
+
+test('the last line names only what the rows leave out', () => {
+  const registry = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'open', text: 'One.' },
+      { action: 'open', text: 'Two.' },
+      { action: 'open', text: 'Three.', state: 'parked' },
+      { action: 'open', text: 'Four.' },
+      { action: 'close', handle: 4, reason: 'done' },
+    ],
+    1,
+  ).registry
+  const open = registry.threads.filter(thread => thread.state === 'open')
+
+  // A listed state is never named, even when it is the filter.
+  expect(hiddenCounts(registry, open, ['open'])).toBe('+ 1 parked, 1 closed')
+  // Rows that didn't fit are counted together.
+  expect(hiddenCounts(registry, open.slice(0, 1), ['open'])).toBe(
+    '+ 1 more, 1 parked, 1 closed',
+  )
+  // Everything on show: no line at all.
+  expect(
+    hiddenCounts(registry, registry.threads, [
+      'open',
+      'waiting',
+      'parked',
+      'closed',
+    ]),
+  ).toBe('')
+})
+
+test('--sort is a flag beside the filter words', () => {
+  expect(parseSort('all --sort=id')).toEqual({ rest: 'all', sort: 'id' })
+  expect(parseSort('--sort id some')).toEqual({ rest: 'some', sort: 'id' })
+  expect(parseSort('parked')).toEqual({ rest: 'parked', sort: 'status' })
+  expect(parseSort('all --sort=age').sort).toBeUndefined()
+})
+
+test('rows are grouped by state, or put in handle order', () => {
+  const threads = applyOps(
+    emptyRegistry('s', 0),
+    [
+      { action: 'open', text: 'One.' },
+      { action: 'open', text: 'Two.' },
+      { action: 'open', text: 'Three.' },
+      { action: 'open', text: 'Four.' },
+      { action: 'close', handle: 1, reason: 'done' },
+      { action: 'close', handle: 3, reason: 'done' },
+    ],
+    1,
+  ).registry.threads
+  const listed = [
+    ...threads.filter(thread => thread.state === 'open'),
+    ...threads.filter(thread => thread.state === 'closed'),
+  ]
+
+  // Open first, then closed with the newest first.
+  expect(ordered(listed, 'status').map(thread => thread.n)).toEqual([2, 4, 3, 1])
+  expect(ordered(listed, 'id').map(thread => thread.n)).toEqual([1, 2, 3, 4])
+})
+
+test(
+  'the configured defaults are what a bare /ot goes back to',
+  { options: { default_filter: 'some', default_sort: 'id', show_title: false } },
+  async ($, on) => {
+    const stored = applyOps(
+      emptyRegistry('session-e', 0),
+      [
+        { action: 'open', text: 'Open one.' },
+        { action: 'open', text: 'Parked one.', state: 'parked' },
+        { action: 'open', text: 'Closed one.' },
+        { action: 'close', handle: 3, reason: 'done' },
+      ],
+      1,
+    ).registry
+    mock.store(on, { 'registry:session-e': stored })
+    mock.clock(on, { now: 2_000 })
+    on('session.id', () => ({ value: 'session-e' }))
+    on('session.surfaces', () => ({ value: ['terminal'] }))
+    on('tool.register', () => ({ value: { tool: TOOL } }))
+    on('command.register', () => ({ value: { command: 'ot' } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+    const drawn = async (key: string) => {
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      const found = await band.find({ type: 'Button', key })
+      await band.unmount()
+
+      return found !== undefined
+    }
+
+    // With the title off, no surface draws one.
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const band = await $.ui.mount({ ...BAND, surface })
+      expect(
+        await band.find({ type: 'Text', text: /Open Threads/ }),
+      ).toBeUndefined()
+      await band.unmount()
+    }
+
+    // Before any /ot, the band already follows the setting.
+    expect(await drawn('band-2')).toBe(true)
+    expect(await drawn('band-3')).toBe(false)
+
+    await $.command.run({
+      command: 'ot',
+      args: 'closed',
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: true, columns: 200 },
+    })
+    expect(await drawn('band-2')).toBe(false)
+
+    await $.command.run({
+      command: 'ot',
+      args: '',
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: true, columns: 200 },
+    })
+    expect(await drawn('band-2')).toBe(true)
+    expect(await drawn('band-3')).toBe(false)
+  },
+)
+
+test('handles pressed in a row are joined with commas', () => {
+  // OT7, OT9, OT13 pressed with nothing typed between.
+  let draft = ''
+  for (const n of [7, 9, 13]) {
+    draft += citation(draft, n)
+  }
+  expect(draft).toBe('OT7, OT9, OT13')
+
+  // OT7, then " foo " typed, then OT9 and OT13.
+  draft = `${citation('', 7)} foo `
+  for (const n of [9, 13]) {
+    draft += citation(draft, n)
+  }
+  expect(draft).toBe('OT7 foo OT9, OT13')
+})
+
+test('a handle is not repeated within its comma group', () => {
+  let draft = ''
+  for (const n of [7, 9, 7, 13, 9]) {
+    draft += citation(draft, n)
+  }
+  expect(draft).toBe('OT7, OT9, OT13')
+
+  // A new group may name a handle an earlier one did.
+  draft += ' and then '
+  for (const n of [7, 7, 9]) {
+    draft += citation(draft, n)
+  }
+  expect(draft).toBe('OT7, OT9, OT13 and then OT7, OT9')
+})
+
+test('answer mode starts a line per handle, caret at its end', () => {
+  let draft = answerLine('', 7)
+  expect(draft).toEqual({ text: 'OT7: ', cursor: 5 })
+
+  draft = answerLine(`${draft.text}yes`, 9)
+  expect(draft.text).toBe('OT7: yes\nOT9: ')
+  expect(draft.cursor).toBe(draft.text.length)
+
+  // A handle that has a line already gets the caret, not a second line.
+  const again = answerLine(`${draft.text}no`, 7)
+  expect(again.text).toBe('OT7: yes\nOT9: no')
+  expect(again.cursor).toBe('OT7: yes'.length)
+})

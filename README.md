@@ -120,13 +120,18 @@ register through one tool, which assigns each `OT{n}` handle; a thread
 is `open`, `waiting`, `parked`, or `closed`. The register rides
 beside every prompt, and the plugin adds the convention to the system
 prompt itself. Replies carry only the threads a turn opened, changed, or
-closed. A band above the prompt is the one view of it: a summary line,
-then one row per thread with the handle in the theme's accent color,
-open threads only by default. `/ot` chooses what the band lists: any of
-`open`, `waiting`, `parked`, `closed`, or `all`, and bare `/ot` goes
-back to the open ones. `/ot OT7` prints a thread with its context and
-history, several at once if several are named (`/ot OT3, OT4 and
-OT65`), and so does pressing a row. The list is printed in the
+closed. A band above the prompt is the one view of it: in the terminal
+a bordered box with the title set into its top edge, then one row per
+thread with the handle in the theme's accent color, open threads only by
+default, and a last line counting the states not listed. `/ot` chooses
+what the band lists: any of `open`, `waiting`, `parked`, `closed`,
+`some` (all but closed), or `all`, with `--sort=id` or `--sort=status`
+for the order; bare `/ot` goes back to the defaults. `/ot OT7` prints a
+thread with its context and history, several at once if several are
+named (`/ot OT3, OT4 and OT65`). Pressing a handle writes it into the
+prompt, as an `OT7: ` answer line or as a comma-joined citation.
+Settings (`/config`) cover the default filter and sort, the title and
+its position, and what a press does. The list is printed in the
 transcript only where no band shows it. It replaced the "Open Threads"
 section of the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that
@@ -178,9 +183,9 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
 4. For cloud sessions, add a cloud environment at claude.ai/code with
    `clients/claude/scripts/cloud-setup` as its setup script, and pick it
    with `/remote-env` so `claude --cloud` uses it. The script installs
-   the marketplace and the `auto-title` and `pr` plugins on the
-   session's VM. Session titles don't follow `auto-title` there; the
-   claude.ai name only changes with `/rename`.
+   the marketplace and the `auto-title`, `open-threads`, and `pr`
+   plugins on the session's VM. Session titles don't follow
+   `auto-title` there; the claude.ai name only changes with `/rename`.
 
 5. If a project's `.envrc` sets `CLAUDE_CONFIG_DIR`, point the VS Code
    extension's `claudeCode.claudeProcessWrapper` setting at

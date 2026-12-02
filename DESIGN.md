@@ -1154,3 +1154,30 @@ runs, so the press came back as "no command.run hook answered it". It
 prints the thread with `$.ui.log` instead. Threads imported already
 closed are no longer counted as changes the turn must report; the
 end-of-turn fallback had been appending them beneath answers.
+
+**Surfaces** (seen 2026-12-01, Claude Code 2.1.330). The band draws in
+the terminal and in a local session the desktop app starts. It does not
+draw in the mobile or desktop app attached to a terminal session through
+Remote Control: neither attaches as a drawing surface, so
+`$.session.surfaces()` stays `terminal` and the session never asks for a
+band on their behalf. Nothing in the plugin can change that. There, the
+register, the tool, and the reply block still work, since they live in
+the conversation. `/ot status` prints the attached surfaces and where
+the band has drawn, which is how this was found and how a change in the
+apps would show.
+
+**Band, as of 2026-12-01.** The pane's replacement settled through live
+trial: a native bordered box in the terminal, its title placed by a
+wrapper over the box's top edge (a later sibling, since a box cannot
+draw on its own edge); self-sizing handle and text columns shared with
+the apps, which get a heading and no border; non-open rows prefixed
+`(state)`, closed ones in the theme's `subtle` color; a last line
+counting only the states the filter leaves out; no row cap, so Claude
+Code's own band scrolling applies. `/ot` gained `some` and `--sort`.
+Only the handle is a button. A plugin cannot answer a command it runs
+itself, so a press writes into the prompt instead of printing the
+record: an `OT7: ` answer line by default, or a comma-joined citation,
+deduplicated within its group. Shift-click is not available to a
+button, so the choice is the `press_action` setting. `userConfig` holds
+that, the default filter and sort, and the title's visibility and
+position. A state column in place of the prefix was tried and reverted.

@@ -37,6 +37,8 @@ declare module 'claude-code' {
       registry: Shaped<Registry | null>
       /** The states the band lists; `/ot` sets it. */
       filter: readonly ThreadState[]
+      /** How the band orders its rows; `/ot --sort=` sets it. */
+      sort: 'status' | 'id'
     }
   }
 }

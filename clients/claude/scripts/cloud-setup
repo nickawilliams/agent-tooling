@@ -24,6 +24,7 @@
 
 claude plugin marketplace add nickawilliams/agent-tooling || true
 claude plugin install auto-title@nickawilliams || true
+claude plugin install open-threads@nickawilliams || true
 claude plugin install pr@nickawilliams || true
 
 exit 0

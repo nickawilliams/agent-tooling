@@ -4,25 +4,30 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Registry, Thread, ThreadState } from '../types'
 import { convention } from './convention'
 import {
+  answerLine,
   applyOps,
   block,
   byState,
+  citation,
   citedHandles,
   detail,
   detailsOf,
   fitted,
   emptyRegistry,
   handleWidth,
+  hiddenCounts,
   handle,
   listing,
   liveCount,
   normalized,
+  ordered,
   parseFilter,
   parseHandles,
+  parseSort,
   registerForModel,
   sessionOf,
 } from './lib'
-import type { Op } from './lib'
+import type { Op, Sort } from './lib'
 
 const PLUGIN = 'open-threads'
 const TOOL = 'mcp__open-threads__threads'
@@ -35,14 +40,6 @@ const held = atom({ plugin: 'open-threads', key: 'registry' } as const, null, {
   shape: 'registry-2',
 })
 
-// Which states the band lists. `/ot <states>` sets it; bare `/ot` puts it
-// back to the open threads alone.
-const DEFAULT_FILTER: readonly ThreadState[] = ['open']
-const shownStates = atom(
-  { plugin: 'open-threads', key: 'filter' } as const,
-  DEFAULT_FILTER,
-)
-
 type Dollar = EngineInterface
 
 const storeKey = (sessionId: string): string => `registry:${sessionId}`
@@ -53,23 +50,66 @@ const isRegistry = (value: unknown): value is Registry =>
   Array.isArray((value as Registry).threads) &&
   typeof (value as Registry).next === 'number'
 
-const BAND_ROWS = 8
-// Rows sit two columns in from the summary line, and read as the reply
-// block's bullets do: the handle, an em dash, the text.
+// A row is the handle, a gap, the text. In an app, rows sit two columns in
+// from the heading; in the terminal the border already sets them off.
 const ROW_INDENT = 2
-const ROW_DASH = ' — '
+const COLUMN_GAP = 2
+// The border in the terminal: an edge and a column of padding on each side.
+const FRAME_COLUMNS = 4
+const TITLE = 'Open Threads'
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
+// The theme's main text color: white on a dark theme.
+const TITLE_COLOR = 'text'
+// Dimming has one level, so a closed row goes a step further than a
+// waiting or parked one by being dimmed from the theme's faintest gray.
+const CLOSED_COLOR = 'subtle'
+
+// In a terminal the dim attribute overrides the color beneath it, so a
+// closed row there shows its faint color undimmed; an app composes the two.
+const isDimmed = (thread: Thread, isGrid: boolean): boolean =>
+  thread.state === 'closed' ? !isGrid : thread.state !== 'open'
 // The pane this plugin opened until 2026-12-01; closed where one is left.
 const OLD_PANE = 'open-threads'
 
-// A pressed row prints its thread to the transcript, as `/ot OT<n>` does.
-// It can't go through the command: a plugin's own hooks don't hear a
-// command the plugin itself runs, so `/ot` run from here goes unanswered.
-const showDetail = async ($: Dollar, n: number): Promise<void> => {
-  const registry = await load($)
+// A pressed handle is written into the prompt, in one of two ways (the
+// `press_action` setting):
+//
+// - `answer` starts a line `OT7: ` of its own at the end of the draft and
+//   leaves the caret there, so each press sets up the next answer.
+// - `cite` writes the handle at the cursor, as if typed, and joins handles
+//   pressed one after another with commas.
+//
+// It doesn't print the thread's record. A plugin can't answer a command it
+// runs itself (`$.command.run` reaches every plugin's hooks but the
+// caller's), so a press could never be the real `/ot OT7`.
+type PressAction = 'answer' | 'cite'
 
-  $.ui.log(detailsOf(registry, [n]))
+const press = async (
+  $: Dollar,
+  n: number,
+  action: PressAction,
+): Promise<void> => {
+  const box = await $.prompt.read().catch(() => ({ text: '', cursor: 0 }))
+
+  if (action === 'answer') {
+    const next = answerLine(box.text, n)
+
+    await $.prompt
+      .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
+      .catch(() => undefined)
+
+    return
+  }
+
+  const text = citation(box.text.slice(0, box.cursor), n)
+
+  // Already in the group at the cursor: nothing to add.
+  if (text === '') {
+    return
+  }
+
+  await $.prompt.fill({ text, mode: 'insert' }).catch(() => undefined)
 }
 
 // Session ids whose missing register has already been looked for in the
@@ -210,13 +250,45 @@ const inputSchema = {
   },
 } as const
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // What a bare `/ot` goes back to, and what a session starts with: the
+  // plugin's `default_filter` and `default_sort` settings. A value that names
+  // no filter or sort falls back to the open threads, grouped by state.
+  const defaultFilter: readonly ThreadState[] =
+    parseFilter(String(options.default_filter ?? '')) ?? ['open']
+  const defaultSort: Sort = options.default_sort === 'id' ? 'id' : 'status'
+  // The `show_title` setting: off, the band is its rows alone.
+  const hasTitle = options.show_title !== false
+  // The `press_action` setting: what pressing a handle writes.
+  const pressAction: PressAction =
+    options.press_action === 'cite' ? 'cite' : 'answer'
+  // The `title_position` setting: where along the top the title sits.
+  const titleJustify =
+    options.title_position === 'right'
+      ? 'flex-end'
+      : options.title_position === 'center'
+        ? 'center'
+        : 'flex-start'
+
+  // Which states the band lists, and in what order. `/ot` sets both for the
+  // session; whichever it leaves out goes back to its default.
+  const shownStates = atom(
+    { plugin: 'open-threads', key: 'filter' } as const,
+    defaultFilter,
+  )
+  const rowSort = atom(
+    { plugin: 'open-threads', key: 'sort' } as const,
+    defaultSort,
+  )
+
   // The handles the register changed during the main turn now running, for
   // the end-of-turn check. A reload mid-turn loses them, and the check with
   // them: the worst case is a turn whose changes show in the pane alone.
   let touched = new Set<number>()
   // Whether the person has the band collapsed, as its last drawing saw it.
   let isBandCollapsed = false
+  // The surfaces that have asked this load of the plugin for a band.
+  const drawnOn = new Set<string>()
 
   on('session.start', async ($, e, next) => {
     await $.tool.register({
@@ -230,7 +302,8 @@ export const register: Register = on => {
       name: COMMAND,
       description:
         'Choose which threads the band lists, or print threads by handle',
-      argumentHint: '[OT<n>... | open | waiting | parked | closed | all]',
+      argumentHint:
+        '[OT<n>... | open | waiting | parked | closed | some | all] [--sort=id]',
     })
     await load($)
     await sweep($)
@@ -338,22 +411,44 @@ export const register: Register = on => {
     const registry = await load($)
     const now = await $.clock.now()
     const args = e.args.trim()
+    // `/ot status` says where the session draws, for when a band is missing:
+    // a remote app shows mod UI only once it has attached as a surface.
+    if (args.toLowerCase() === 'status') {
+      const surfaces = await $.session.surfaces()
+      const filter = await read($, shownStates)
+
+      return {
+        text: [
+          `Surfaces attached: ${surfaces.length > 0 ? surfaces.join(', ') : 'none'}`,
+          `Band last drawn on: ${drawnOn.size > 0 ? [...drawnOn].join(', ') : 'nothing yet'}`,
+          `Band collapsed: ${isBandCollapsed ? 'yes' : 'no'}`,
+          `Listing: ${filter.join(', ')}, sorted by ${await read($, rowSort)}`,
+          `Threads: ${registry.threads.length} (${liveCount(registry)} not closed), next ${handle(registry.next)}`,
+          `Session: ${registry.sessionId}`,
+        ].join('\n'),
+        isTextDisplayOnly: true,
+      }
+    }
+
     const handles = parseHandles(args)
 
     if (handles !== undefined) {
       return { text: detailsOf(registry, handles), isTextDisplayOnly: true }
     }
 
-    const filter = parseFilter(args)
+    const { rest, sort } = parseSort(args, defaultSort)
+    const filter =
+      sort === undefined ? undefined : parseFilter(rest, defaultFilter)
 
-    if (filter === undefined) {
+    if (filter === undefined || sort === undefined) {
       return {
-        text: `/ot takes thread handles such as OT7, or any of: open, waiting, parked, closed, all. Not "${args}".`,
+        text: `/ot takes thread handles such as OT7, or any of: open, waiting, parked, closed, some, all, with --sort=id or --sort=status. Not "${args}".`,
         isTextDisplayOnly: true,
       }
     }
 
     await update($, shownStates, () => filter)
+    await update($, rowSort, () => sort)
 
     // The band shows the list, so the transcript repeats it only where the
     // band can't: collapsed by the person, or on a host that draws nothing.
@@ -367,6 +462,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     isBandCollapsed = e.props.isCollapsed
+    drawnOn.add(e.surface)
     const registry = await read($, held)
     const filter = await read($, shownStates)
     const listed =
@@ -382,63 +478,138 @@ export const register: Register = on => {
     }
 
     const { Box, Button, Text } = $.ui.resolve(e)
-    const parts = [
-      [byState(registry, 'open').length, 'open'],
-      [byState(registry, 'waiting').length, 'waiting'],
-      [byState(registry, 'parked').length, 'parked'],
-    ] as const
-    const summary = parts
-      .filter(([count]) => count > 0)
-      .map(([count, label]) => `${count} ${label}`)
-      .join(' · ')
-    const isDefault = filter.length === 1 && filter[0] === 'open'
 
-    // One row per listed thread, cut to the band's width; what doesn't fit is
-    // counted. Closed threads read newest first, since the recent ones are the
-    // ones looked for. A band taller than its slot is the engine's to scroll.
-    const ordered = [
-      ...listed.filter(thread => thread.state !== 'closed'),
-      ...listed.filter(thread => thread.state === 'closed').reverse(),
-    ]
-    const rows = ordered.slice(0, BAND_ROWS)
-    const hidden = ordered.length - rows.length
+    // One row per listed thread. A band taller than its slot is the engine's
+    // to scroll.
+    const rows = ordered(listed, await read($, rowSort))
     const gutter = handleWidth(rows)
-    const room = e.props.bodyColumns - ROW_INDENT - gutter - ROW_DASH.length
-    const indent = ' '.repeat(ROW_INDENT)
+    // Under the rows, one line counts the threads not on show, by state:
+    // those the filter leaves out and those that didn't fit. It starts in
+    // the text column, under the thread texts.
+    const unseen = hiddenCounts(registry, rows, filter)
+    const label = (thread: Thread): string =>
+      thread.state === 'open' ? thread.text : `(${thread.state}) ${thread.text}`
+    const handleColor = (thread: Thread): string | undefined =>
+      thread.state === 'open'
+        ? HANDLE_COLOR
+        : thread.state === 'closed'
+          ? CLOSED_COLOR
+          : undefined
 
-    // A rule across the top sets the band apart from the transcript's last
-    // line, as the `---` did above the reply block. A Box border has no
-    // top-only form, so the rule is a row of its own.
-    return (
+    // The rows are two columns that size themselves: every handle in one box
+    // and every text in the box beside it, each a stack of one-line rows. So
+    // the text lines up in any typeface, which a width counted in cells does
+    // not give: the desktop app clipped `OT1` to a sliver at three. The
+    // handle is a button that writes it into the prompt, the way the
+    // `press_action` setting says. A press reports no modifier keys, so a
+    // shift-click can't choose between the two ways; a second button per row
+    // for the other way was tried and dropped as clutter.
+    //
+    // The terminal is a grid of cells, so there each text is cut to the room
+    // by hand; an app draws in its own type and cuts each row itself.
+    const isGrid = e.surface === 'terminal'
+
+    const nothing = `Nothing ${filter.join(', ')}.`
+    const room = e.props.bodyColumns - FRAME_COLUMNS - gutter - COLUMN_GAP
+    const body = rows.length === 0 ? (
       <Box flexDirection="column">
-        <Text dimColor>{'─'.repeat(Math.max(1, e.props.bodyColumns))}</Text>
-        <Text dimColor>
-          Open Threads: {summary === '' ? 'none open' : summary}
-          {isDefault ? '' : ` · showing ${filter.join(', ')}`} · /ot
-          {hidden > 0 ? ` (${hidden} more)` : ''}
-        </Text>
-        {rows.map(thread => {
-          const isOpen = thread.state === 'open'
-          const text = isOpen ? thread.text : `${thread.state}: ${thread.text}`
-
-          return (
+        <Text dimColor>{nothing}</Text>
+        {unseen !== '' && <Text dimColor>{unseen}</Text>}
+      </Box>
+    ) : (
+      <Box flexDirection="row" columnGap={COLUMN_GAP}>
+        <Box flexDirection="column" flexShrink={0}>
+          {rows.map(thread => (
             <Button
               key={`band-${thread.n}`}
               plain
-              dimColor={!isOpen}
-              onPress={() => showDetail($, thread.n)}
+              dimColor={isDimmed(thread, isGrid)}
+              onPress={() => press($, thread.n, pressAction)}
             >
-              {indent}
-              <Text color={isOpen ? HANDLE_COLOR : undefined} dimColor={!isOpen}>
-                {handle(thread.n).padEnd(gutter)}
-              </Text>
-              <Text dimColor={!isOpen}>
-                {ROW_DASH}
-                {fitted(text, room)}
+              <Text
+                color={handleColor(thread)}
+                dimColor={isDimmed(thread, isGrid)}
+              >
+                {handle(thread.n)}
               </Text>
             </Button>
-          )
-        })}
+          ))}
+          {unseen !== '' && <Text> </Text>}
+        </Box>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+          {rows.map(thread => (
+            <Text
+              color={thread.state === 'closed' ? CLOSED_COLOR : undefined}
+              dimColor={isDimmed(thread, isGrid)}
+              wrap={isGrid ? undefined : 'truncate-end'}
+            >
+              {isGrid ? fitted(label(thread), room) : label(thread)}
+            </Text>
+          ))}
+          {unseen !== '' && (
+            <Text dimColor wrap={isGrid ? undefined : 'truncate-end'}>
+              {isGrid ? fitted(unseen, room) : unseen}
+            </Text>
+          )}
+        </Box>
+      </Box>
+    )
+
+    // An app draws the band in a frame of its own, so there the title is a
+    // heading on the first row and the rows sit indented beneath it.
+    if (!isGrid) {
+      return (
+        <Box flexDirection="column">
+          {hasTitle && (
+            <Box flexDirection="row" justifyContent={titleJustify}>
+              <Text bold color={TITLE_COLOR} size="heading">
+                {TITLE}
+              </Text>
+            </Box>
+          )}
+          <Box paddingLeft={hasTitle ? ROW_INDENT : 0}>{body}</Box>
+        </Box>
+      )
+    }
+
+    // In the terminal the rows sit in a border, with the title set into its
+    // top edge. A Box has no title of its own, and one can't draw on its own
+    // edge: whatever a child puts there is clipped. So the title belongs to a
+    // wrapper around the box and is placed over the wrapper's first row,
+    // which is the box's top edge, and spans it, so the title can sit at
+    // either end or in the middle. It comes after the box, because the later
+    // sibling is the one painted on top. The spaces at its ends break the
+    // edge around it. (Tried in a live terminal on Claude Code 2.1.330: a
+    // child with a negative top margin, a child placed at row -1, and a
+    // sibling before the box all drew nothing on the edge.)
+
+    return (
+      <Box flexDirection="column">
+        <Box
+          flexDirection="column"
+          borderStyle="round"
+          borderDimColor
+          paddingX={1}
+        >
+          {body}
+        </Box>
+        {hasTitle && (
+          <Box
+            position="absolute"
+            top={0}
+            left={0}
+            right={0}
+            paddingX={2}
+            flexDirection="row"
+            justifyContent={titleJustify}
+          >
+            <Text bold color={TITLE_COLOR}>
+              {' '}
+              {TITLE}
+            </Text>
+            <Text> </Text>
+          </Box>
+        )}
       </Box>
     )
   })

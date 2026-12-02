@@ -6,5 +6,50 @@
     "name": "nickawilliams"
   },
   "repository": "https://github.com/nickawilliams/agent-tooling",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "default_filter": {
+      "type": "string",
+      "title": "Threads the band lists by default",
+      "description": "What the band shows when a session starts and after a bare /ot. Any words /ot takes: open, waiting, parked, closed, some (all but closed), or all. Several can be combined, such as \"open waiting\".",
+      "default": "open"
+    },
+    "default_sort": {
+      "type": "string",
+      "title": "Order of the band's rows by default",
+      "description": "status groups threads by state, open first; id lists them in handle order whatever their state. /ot --sort= overrides it for the session.",
+      "options": [
+        "status",
+        "id"
+      ],
+      "default": "status"
+    },
+    "show_title": {
+      "type": "boolean",
+      "title": "Show the band title",
+      "description": "Whether the band is labeled \"Open Threads\": set into the top edge of its border in the terminal, as a heading in the apps. Turn it off for the rows alone.",
+      "default": true
+    },
+    "title_position": {
+      "type": "string",
+      "title": "Position of the band title",
+      "description": "Where the title sits along the top of the band: left, center, or right.",
+      "options": [
+        "left",
+        "center",
+        "right"
+      ],
+      "default": "left"
+    },
+    "press_action": {
+      "type": "string",
+      "title": "What pressing a thread handle does",
+      "description": "answer starts a new line in the prompt, such as \"OT7: \", with the cursor after it, one line per handle pressed. cite writes the handle at the cursor and joins handles pressed in a row with commas, such as \"OT7, OT9\".",
+      "options": [
+        "answer",
+        "cite"
+      ],
+      "default": "answer"
+    }
+  }
 }

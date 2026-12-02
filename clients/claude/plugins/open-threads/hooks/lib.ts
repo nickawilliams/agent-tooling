@@ -350,18 +350,28 @@ export const block = (registry: Registry, handles: readonly number[]): string =>
 }
 
 /**
- * The states `/ot`'s arguments name: any of the four, or `all`. No argument
- * is the open threads alone; a word that names no state is no filter.
+ * The states `/ot`'s arguments name: any of the four, `all`, or `some`
+ * (all but the closed). No argument
+ * is `fallback`, the configured default; a word that names no state is no
+ * filter.
  */
-export const parseFilter = (args: string): ThreadState[] | undefined => {
+export const parseFilter = (
+  args: string,
+  fallback: readonly ThreadState[] = ['open'],
+): ThreadState[] | undefined => {
   const words = args.toLowerCase().split(/[\s,]+/).filter(word => word !== '')
 
   if (words.length === 0) {
-    return ['open']
+    return [...fallback]
   }
 
   if (words.includes('all')) {
     return [...STATES]
+  }
+
+  // Everything not yet closed.
+  if (words.includes('some')) {
+    return STATES.filter(state => state !== 'closed')
   }
 
   const states = words.map(asState)
@@ -407,3 +417,117 @@ export const handleWidth = (threads: readonly Thread[]): number =>
 /** A text cut to a width, its end marked when anything was left out. */
 export const fitted = (text: string, columns: number): string =>
   text.length <= columns ? text : `${text.slice(0, Math.max(1, columns - 1))}…`
+
+/**
+ * What the rows leave out, as one line: `+ 3 parked, 9 closed`. A state the
+ * filter lists is never named: its threads are the rows. If some of those
+ * rows didn't fit, they are counted together as `more`. Empty when nothing
+ * is left out.
+ */
+export const hiddenCounts = (
+  registry: Registry,
+  shown: readonly Thread[],
+  filter: readonly ThreadState[],
+): string => {
+  const listed = filter.reduce(
+    (count, state) => count + byState(registry, state).length,
+    0,
+  )
+  const overflow = listed - shown.length
+  const counts = [
+    overflow > 0 ? `${overflow} more` : '',
+    ...STATES.filter(state => !filter.includes(state)).map(state => {
+      const count = byState(registry, state).length
+
+      return count > 0 ? `${count} ${state}` : ''
+    }),
+  ].filter(count => count !== '')
+
+  return counts.length === 0 ? '' : `+ ${counts.join(', ')}`
+}
+
+/** How the band orders its rows: grouped by state, or by handle number. */
+export type Sort = 'status' | 'id'
+
+/**
+ * `/ot`'s arguments with any `--sort` flag taken out: `--sort=id` or `--sort
+ * id`. The rest is left for the filter words. With no flag the sort is
+ * `fallback`, the configured default. An unknown sort is `undefined`,
+ * so the command can say so instead of guessing.
+ */
+export const parseSort = (
+  args: string,
+  fallback: Sort = 'status',
+): { rest: string; sort: Sort | undefined } => {
+  const match = /(?:^|\s)--sort(?:=|\s+)(\S+)/i.exec(args)
+
+  if (match === null) {
+    return { rest: args, sort: fallback }
+  }
+
+  const word = match[1]?.toLowerCase()
+  const rest = args.replace(match[0], ' ').trim()
+
+  return {
+    rest,
+    sort: word === 'id' ? 'id' : word === 'status' ? 'status' : undefined,
+  }
+}
+
+/**
+ * The listed threads in the order the band draws them. Grouped by state, the
+ * closed ones read newest first, since the recent ones are the ones looked
+ * for; sorted by id, every thread is in handle order whatever its state.
+ */
+export const ordered = (listed: readonly Thread[], sort: Sort): Thread[] =>
+  sort === 'id'
+    ? [...listed].sort((a, b) => a.n - b.n)
+    : [
+        ...listed.filter(thread => thread.state !== 'closed'),
+        ...listed.filter(thread => thread.state === 'closed').reverse(),
+      ]
+
+/**
+ * What to write into the prompt for a pressed handle. A handle pressed right
+ * after another joins it with a comma, so pressing three in a row reads
+ * `OT7, OT9, OT13`; after anything else, typed text included, it is written
+ * bare. A handle already in the comma group it would join writes nothing, so
+ * a group never repeats one; the same handle elsewhere in the message is
+ * left alone. "Right after" is read off the draft: the text before the cursor
+ * ends in a handle, whoever put it there.
+ */
+export const citation = (before: string, n: number): string => {
+  const group = /(?:\bOT\d+,\s*)*\bOT\d+$/.exec(before)?.[0]
+
+  if (group === undefined) {
+    return handle(n)
+  }
+
+  return citedHandles(group).includes(n) ? '' : `, ${handle(n)}`
+}
+
+/**
+ * The draft after a handle is pressed in answer mode: a line `OT7: ` of its
+ * own at the end, with the caret after it, ready for the answer. Each press
+ * adds another such line. A handle that already has a line gets no second
+ * one; the caret goes to the end of the line it has.
+ */
+export const answerLine = (
+  draft: string,
+  n: number,
+): { text: string; cursor: number } => {
+  const prefix = `${handle(n)}: `
+  const lines = draft.split('\n')
+  const at = lines.findIndex(line => line.startsWith(prefix.trimEnd()))
+
+  if (at !== -1) {
+    return { text: draft, cursor: lines.slice(0, at + 1).join('\n').length }
+  }
+
+  const text =
+    draft === '' || draft.endsWith('\n')
+      ? `${draft}${prefix}`
+      : `${draft}\n${prefix}`
+
+  return { text, cursor: text.length }
+}
