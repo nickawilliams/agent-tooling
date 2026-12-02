@@ -1190,3 +1190,10 @@ the default of a `state_style` setting whose other value keeps the
 widest one listed so every button is the same width. The title's two
 settings became one: `title_position` takes `hidden` beside `left`,
 `center`, and `right`.
+
+**Wrapping** (2026-12-01). A `text_overflow` setting chooses between
+wrapping a long thread onto more lines (the default, on trial) and
+cutting it to one. Wrapped rows differ in height, so in the terminal
+each thread is a row of its own with the mark and padded handle as
+fixed-width cells; the apps keep the stacked one-line columns and still
+cut, since their columns only line up while every row is one line tall.

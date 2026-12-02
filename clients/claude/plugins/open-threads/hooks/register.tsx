@@ -273,6 +273,9 @@ export const register: Register = (on, options) => {
   // The `state_style` setting: a mark in a column before the handle, or a
   // `(state)` prefix on the text of a thread that isn't open.
   const hasGlyphs = options.state_style !== 'prefix'
+  // The `text_overflow` setting: a thread too long for its row wraps onto
+  // more lines, or is cut to one with an ellipsis.
+  const wrapsText = options.text_overflow !== 'truncate'
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
     options.press_action === 'cite' ? 'cite' : 'answer'
@@ -536,6 +539,56 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Text dimColor>{nothing}</Text>
         {unseen !== '' && <Text dimColor>{unseen}</Text>}
+      </Box>
+    ) : isGrid && wrapsText ? (
+      // Wrapped text makes rows of different heights, so the stacked columns
+      // would drift apart. Each thread is a row of its own here instead, and
+      // the columns line up because the terminal's cells are a fixed width:
+      // the mark is one cell and every handle is padded to the widest.
+      <Box flexDirection="column">
+        {rows.map(thread => (
+          <Box flexDirection="row" columnGap={COLUMN_GAP}>
+            {hasGlyphs && (
+              <Box flexShrink={0}>
+                <Text color={handleColor(thread)} dimColor={isDimmed(thread, true)}>
+                  {STATE_GLYPH[thread.state]}
+                </Text>
+              </Box>
+            )}
+            <Box flexShrink={0}>
+              <Button
+                key={`band-${thread.n}`}
+                plain
+                dimColor={isDimmed(thread, true)}
+                onPress={() => press($, thread.n, pressAction)}
+              >
+                <Text
+                  bold
+                  color={handleColor(thread)}
+                  dimColor={isDimmed(thread, true)}
+                >
+                  {handle(thread.n).padEnd(gutter)}
+                </Text>
+              </Button>
+            </Box>
+            <Box width={room} flexShrink={1}>
+              <Text
+                color={thread.state === 'closed' ? CLOSED_COLOR : undefined}
+                dimColor={isDimmed(thread, true)}
+                wrap="wrap"
+              >
+                {label(thread)}
+              </Text>
+            </Box>
+          </Box>
+        ))}
+        {unseen !== '' && (
+          <Box flexDirection="row" columnGap={COLUMN_GAP}>
+            {hasGlyphs && <Text>{' '.repeat(GLYPH_COLUMNS)}</Text>}
+            <Text>{' '.repeat(gutter)}</Text>
+            <Text dimColor>{fitted(unseen, room)}</Text>
+          </Box>
+        )}
       </Box>
     ) : (
       <Box flexDirection="row" columnGap={COLUMN_GAP}>

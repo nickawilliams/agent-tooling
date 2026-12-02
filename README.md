@@ -133,7 +133,7 @@ named (`/ot OT3, OT4 and OT65`). Pressing a handle writes it into the
 prompt, as an `OT7: ` answer line or as a comma-joined citation.
 Settings (`/config`) cover the default filter and sort, where the title
 sits or whether it shows, whether a state is a mark or a `(parked)`
-prefix, and what a press does. The list is printed in the
+prefix, whether long text wraps or is cut, and what a press does. The list is printed in the
 transcript only where no band shows it. It replaced the "Open Threads"
 section of the global instructions on 2026-12-01, so the plugin's
 `hooks/convention.ts` is the one copy of the convention. A session that

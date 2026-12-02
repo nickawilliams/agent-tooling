@@ -55,6 +55,16 @@
         "prefix"
       ],
       "default": "glyph"
+    },
+    "text_overflow": {
+      "type": "string",
+      "title": "Long thread text",
+      "description": "wrap continues a thread too long for its row onto more lines, in the terminal. truncate cuts it to one line with an ellipsis.",
+      "options": [
+        "wrap",
+        "truncate"
+      ],
+      "default": "wrap"
     }
   }
 }
