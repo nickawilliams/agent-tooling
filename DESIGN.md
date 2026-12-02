@@ -605,8 +605,10 @@ is subordinated and both still answer to the bare `/dispatch` and `/pickup`
   `cross_config_transcripts` setting, `ask` by default and `read` to skip
   the question. The two cases the lookup can't bridge are named rather
   than chased. A dispatch records `host`, and one written on another
-  machine is reported as `elsewhere`, with no lookup of running sessions,
-  because a synced registry names the other machine's processes. When no
+  machine is reported as `elsewhere` unless its session turns up running
+  here, resumed or under a changed hostname. A synced registry names the
+  other machine's processes, so a running session counts only when its
+  messaging socket, which lives in `/tmp` and never syncs, exists. When no
   transcript turns up, `origin` lists the config directories it
   `searched`, so a directory it didn't know about is a visible gap.
 

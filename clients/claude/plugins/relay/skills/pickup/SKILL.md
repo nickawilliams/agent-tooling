@@ -138,9 +138,11 @@ own.
   Either way, take the answer to your question and leave the rest where it
   is.
 - **`elsewhere <host>`: written on another machine.** The dispatch arrived
-  with a synced repo; the session that wrote it is on that machine and
-  can't be messaged from this one. A transcript line can still appear,
-  when the sender's config directory syncs too.
+  with a synced repo, and the session that wrote it isn't running on this
+  machine, so there is nothing to message. A transcript line can still
+  appear, when the sender's config directory syncs too. If that session
+  has since been resumed here, `origin` prints `live` or `running`
+  instead of this line.
 - **No transcript line.** `origin` prints a `searched` line for each
   config directory it looked in. The transcript is on another machine
   (`elsewhere`), under a config directory not in that list, or old enough

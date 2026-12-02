@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     dispatches — List work dispatched to a repo for a later session
-#?/version  1.3.0
+#?/version  1.3.1
 #?/synopsis dispatches [count|hook|origin <file>]
 #?/description
  # Reads the pending dispatch queue written by the `dispatch` skill and
@@ -316,14 +316,24 @@ dispatches::_guess_transcripts() {
  # not its pid, so the lookup goes by id and then checks the process is
  # still there.
  #
+ # A config directory inside a synced folder carries registry entries from
+ # other machines, and a pid there can belong to anything here. The entry
+ # also names the session's messaging socket, which lives under /tmp and
+ # never syncs, so a socket at that path is what shows the session is on
+ # this machine. An entry with no socket path can't be checked that way
+ # and is trusted only when the caller says the dispatch is local.
+ #
  # @operand <session>      Session id
  # @operand <config-dir>   Claude Code state directory to look in
+ # @operand [local=yes]    "no" when the dispatch names another machine
  #
  # @stdout                 Session name; nothing if it isn't running
  ##
 dispatches::_live_name() {
-  local session="${1}" home="${2}" file content pid
+  local session="${1}" home="${2}" is_local="${3:-yes}"
+  local file content pid
   local name_re='"name":"([^"]*)"'
+  local socket_re='"messagingSocketPath":"([^"]*)"'
 
   for file in "${home}/sessions"/*.json; do
     [[ -f "${file}" ]] || continue
@@ -333,6 +343,11 @@ dispatches::_live_name() {
     pid="${file##*/}"
     pid="${pid%.json}"
     kill -0 "${pid}" 2> /dev/null || continue
+    if [[ "${content}" =~ ${socket_re} ]]; then
+      [[ -S "${BASH_REMATCH[1]}" ]] || continue
+    elif [[ "${is_local}" == "no" ]]; then
+      continue
+    fi
 
     if [[ "${content}" =~ ${name_re} ]]; then
       printf '%s\n' "${BASH_REMATCH[1]}"
@@ -445,14 +460,14 @@ dispatches::hook() {
  #   boundary     the other config directory, when anything above was
  #                found there instead of in this session's own
  #   elsewhere    the machine the dispatch was written on, when it isn't
- #                this one
+ #                this one and the sender isn't found running here
  #   searched     a config directory that was looked in, printed only
  #                when no transcript turned up
  #
- # A dispatch from another machine is still searched for, since a config
- # directory inside a synced folder brings its transcripts along. Its
- # running sessions are not looked up: a synced registry names processes
- # on the other machine, and a pid there can match an unrelated one here.
+ # A dispatch naming another machine gets the same lookups as any other.
+ # A config directory inside a synced folder brings its transcripts along,
+ # the session may have been resumed here, and a hostname can simply have
+ # changed.
  #
  # @env     CLAUDE_PROJECT_DIR  Project root; falls back to $PWD
  # @env     CLAUDE_CONFIG_DIR   Claude Code state; falls back to ~/.claude
@@ -499,9 +514,8 @@ dispatches::origin() {
     if [[ -n "${session}" ]]; then
       found="$(dispatches::_transcript "${session}" "${dir}")"
       [[ -n "${found}" ]] && found="transcript  ${found}"
-      name=""
-      [[ -z "${elsewhere}" ]] \
-        && name="$(dispatches::_live_name "${session}" "${dir}")"
+      name="$(dispatches::_live_name "${session}" "${dir}" \
+        "${elsewhere:+no}")"
       if [[ -n "${name}" && "${dir}" == "${own}" ]]; then
         live="${name}"
       elif [[ -n "${name}" ]]; then
@@ -526,7 +540,8 @@ dispatches::origin() {
   [[ -n "${live}" ]] && printf 'live        %s\n' "${live}"
   [[ -n "${running}" ]] && printf 'running     %s\n' "${running}"
   [[ -n "${boundary}" ]] && printf 'boundary    %s\n' "${boundary}"
-  [[ -n "${elsewhere}" ]] && printf 'elsewhere   %s\n' "${elsewhere}"
+  [[ -n "${elsewhere}" && -z "${live}${running}" ]] \
+    && printf 'elsewhere   %s\n' "${elsewhere}"
   if [[ -z "${transcripts}" ]]; then
     for dir in ${dirs[@]+"${dirs[@]}"}; do
       printf 'searched    %s\n' "${dir}"
