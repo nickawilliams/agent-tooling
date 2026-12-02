@@ -2,17 +2,26 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Registry, Thread, ThreadState } from '../types'
-import { convention } from './convention'
+import { toolDescription } from './convention'
 import {
   answerLine,
   applyOps,
-  block,
+  notice,
   byState,
   citation,
   citedHandles,
   detail,
   detailsOf,
   fitted,
+  ASK_CHIP,
+  commandDraft,
+  LEAVE_LABEL,
+  MOVE_LABEL,
+  askOf,
+  movesFor,
+  answered,
+  opFor,
+  typedFor,
   NERD_GLYPH,
   STATE_GLYPH,
   withinLines,
@@ -33,7 +42,6 @@ import {
 } from './lib'
 import type { Op, Sort } from './lib'
 
-const PLUGIN = 'open-threads'
 const TOOL = 'mcp__open-threads__threads'
 const COMMAND = 'ot'
 const KEEP_DAYS = 90
@@ -91,7 +99,7 @@ const OLD_PANE = 'open-threads'
 // It doesn't print the thread's record. A plugin can't answer a command it
 // runs itself (`$.command.run` reaches every plugin's hooks but the
 // caller's), so a press could never be the real `/ot OT7`.
-type PressAction = 'answer' | 'cite'
+type PressAction = 'answer' | 'cite' | 'command'
 
 const press = async (
   $: Dollar,
@@ -99,6 +107,22 @@ const press = async (
   action: PressAction,
 ): Promise<void> => {
   const box = await $.prompt.read().catch(() => ({ text: '', cursor: 0 }))
+
+  if (action === 'command') {
+    const next = commandDraft(box.text, n)
+
+    if (next === undefined) {
+      $.ui.toast('Clear the prompt to build an /ot command.')
+
+      return
+    }
+
+    await $.prompt
+      .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
+      .catch(() => undefined)
+
+    return
+  }
 
   if (action === 'answer') {
     const next = answerLine(box.text, n)
@@ -280,9 +304,14 @@ export const register: Register = (on, options) => {
   // The `nerd_font` setting: the state marks come from a Nerd Font. Only a
   // terminal draws in the person's own font, so an app keeps the plain marks.
   const hasNerdFont = options.nerd_font === true
+  // The `record_view` setting: `/ot OT7` asks about the thread in the
+  // engine's own question dialog, or prints its record in the transcript.
+  const asksAbout = options.record_view !== 'print'
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
-    options.press_action === 'cite' ? 'cite' : 'answer'
+    options.press_action === 'cite' || options.press_action === 'answer'
+      ? options.press_action
+      : 'command'
   // The `title_position` setting: where along the top the title sits.
   const titleJustify =
     options.title_position === 'right'
@@ -314,8 +343,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.tool.register({
       name: 'threads',
-      description:
-        'Change the Open Threads register: open, update, close, park, wait, reopen, or import threads. The register assigns each OT handle and is the only record of them. Batch a turn’s changes into one call.',
+      description: toolDescription,
       inputSchema,
       isDeferred: false,
     })
@@ -329,24 +357,10 @@ export const register: Register = (on, options) => {
     await load($)
     await sweep($)
     void $.ui.close({ id: OLD_PANE }).catch(() => undefined)
+    // The thread pane that `/ot OT7` opened before it became a dialog.
+    void $.ui.close({ id: 'open-threads-record' }).catch(() => undefined)
 
     return next(e)
-  })
-
-  on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
-
-    // A subagent's prompt offers no register tool, and gets no convention.
-    if (!e.tools.includes(TOOL)) {
-      return composed
-    }
-
-    return {
-      sections: [
-        ...composed.sections,
-        { id: `${PLUGIN}:convention`, text: convention(TOOL), scope: 'session' },
-      ],
-    }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -425,7 +439,7 @@ export const register: Register = (on, options) => {
       return done
     }
 
-    return { ...done, text: block(await load($), missing) }
+    return { ...done, text: notice(await load($), missing) }
   })
 
   on('command.run', { command: COMMAND }, async ($, e) => {
@@ -454,6 +468,72 @@ export const register: Register = (on, options) => {
     const handles = parseHandles(args)
 
     if (handles !== undefined) {
+      // The dialog needs someone to ask, and a thread to ask about. Handles
+      // the register doesn't hold are still answered in the transcript.
+      const known = handles.filter(n =>
+        registry.threads.some(thread => thread.n === n),
+      )
+      const attached = await $.session.surfaces()
+
+      if (asksAbout && known.length > 0 && attached.length > 0) {
+        const unknown = handles.filter(n => !known.includes(n))
+        // One dialog per thread, in turn. The plugin owns the store, so a
+        // chosen move changes the register with no model turn; the model
+        // reads the new state beside the next prompt. Text typed under Other
+        // is the person's answer to the thread, for the model: it is written
+        // into the prompt as `OT7: <answer>` once the dialogs are done, since
+        // the prompt can't be filled while one is up. A dialog dismissed
+        // stops the run. Not awaited: the command returns so the dialog can
+        // take the screen.
+        void (async () => {
+          const typed: [number, string][] = []
+
+          try {
+            for (const n of known) {
+              const thread = (await load($)).threads.find(one => one.n === n)
+
+              if (thread === undefined) continue
+
+              const answer = await $.ui.ask(askOf(thread), {
+                options: [
+                  LEAVE_LABEL,
+                  ...movesFor(thread.state).map(move => MOVE_LABEL[move]),
+                ],
+                header: ASK_CHIP,
+              })
+              const op = opFor(thread, answer)
+              const words = typedFor(thread, answer)
+
+              if (op !== undefined) {
+                const applied = applyOps(
+                  await load($),
+                  [op],
+                  await $.clock.now(),
+                )
+
+                await save($, applied.registry)
+              }
+              if (words !== undefined) typed.push([n, words])
+            }
+          } finally {
+            for (const [n, words] of typed) {
+              const box = await $.prompt
+                .read()
+                .catch(() => ({ text: '', cursor: 0 }))
+              const next = answered(box.text, n, words)
+
+              await $.prompt
+                .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
+                .catch(() => undefined)
+            }
+          }
+        })().catch(() => {})
+
+        return unknown.length === 0
+          ? {}
+          : { text: detailsOf(registry, unknown), isTextDisplayOnly: true }
+      }
+
       // The terminal's dim code would show as stray characters in an app.
       const surfaces = await $.session.surfaces()
       const isTerminalOnly = surfaces.length === 1 && surfaces[0] === 'terminal'

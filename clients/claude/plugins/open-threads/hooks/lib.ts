@@ -333,6 +333,122 @@ const PAST: Record<string, string> = {
   need: 'reopened',
 }
 
+/** A thread's history, one line per event: when, then what was done. */
+export const historyOf = (thread: Thread): string[] =>
+  thread.history.map(event => {
+    const did = PAST[event.action] ?? event.action
+    // An open or import event's note is the thread's own text, already shown.
+    const isRepeat =
+      event.note === undefined ||
+      event.note === thread.text ||
+      event.note === thread.reason
+
+    return `${stamp(event.at)}  ${isRepeat ? did : `${did}: ${event.note}`}`
+  })
+
+/** What a person can do to a thread from its dialog, given where it stands. */
+export type ThreadMove = 'reopen' | 'park' | 'close'
+
+/**
+ * The moves, in the order the dialog lists them after "Leave it". Every
+ * state gets the same ones in the same places, so a number always means the
+ * same thing; the move a thread is already at changes nothing. Waiting is
+ * the agent's to set, since it needs saying who or what is waited on.
+ */
+export const movesFor = (_state: ThreadState): readonly ThreadMove[] => [
+  'close',
+  'park',
+  'reopen',
+]
+
+/** Where a move leaves a thread. */
+const MOVE_STATE: Record<ThreadMove, ThreadState> = {
+  close: 'closed',
+  park: 'parked',
+  reopen: 'open',
+}
+
+export const MOVE_LABEL: Record<ThreadMove, string> = {
+  reopen: 'Reopen',
+  park: 'Park',
+  close: 'Close',
+}
+
+/**
+ * The dialog's first option, so the one Enter picks: change nothing. A
+ * dialog answered by accident then does no harm.
+ */
+export const LEAVE_LABEL = 'Leave it'
+
+/**
+ * The chip the dialog draws above the question. It is cut at 12 characters
+ * (found by trial), too few for a handle with its state, so it names the
+ * kind of thing and the body's first line carries the handle.
+ */
+export const ASK_CHIP = 'Open Thread'
+
+/**
+ * What `/ot OT7`'s dialog asks. The dialog draws it as plain text in one
+ * weight (Markdown and terminal codes show as written, found by trial), so
+ * the shape is all in the lines and labels.
+ */
+export const askOf = (thread: Thread): string =>
+  [
+    `${handle(thread.n)} (${thread.state})`,
+    '',
+    thread.text,
+    ...(thread.reason === undefined ? [] : ['', `Reason: ${thread.reason}`]),
+    ...(thread.context === undefined ? [] : ['', `Context: ${thread.context}`]),
+    '',
+    'Choose a move, or type an answer to put in your prompt.',
+  ].join('\n')
+
+/**
+ * The register change a dialog answer makes, as the tool would be asked for
+ * it, or none: an option's label is its move, and leaving it or typing an
+ * answer changes nothing in the register.
+ */
+export const opFor = (thread: Thread, answer: string): Op | undefined => {
+  const move = movesFor(thread.state).find(one => MOVE_LABEL[one] === answer)
+
+  if (move === undefined || MOVE_STATE[move] === thread.state) return undefined
+  if (move === 'reopen') return { action: 'reopen', handle: thread.n }
+
+  return {
+    action: move,
+    handle: thread.n,
+    reason: `${move === 'close' ? 'Closed' : 'Parked'} by the user from the thread dialog.`,
+  }
+}
+
+/**
+ * What the person typed under the dialog's Other, or nothing when they chose
+ * an option. It is their answer to the thread, for the model: it goes into
+ * the prompt as `OT7: <answer>`, theirs to send.
+ */
+export const typedFor = (thread: Thread, answer: string): string | undefined => {
+  const typed = answer.trim()
+  const isLabel =
+    answer === LEAVE_LABEL ||
+    movesFor(thread.state).some(move => MOVE_LABEL[move] === answer)
+
+  return isLabel || typed === '' ? undefined : typed
+}
+
+/** The draft with a typed answer on the thread's own `OT7: ` line. */
+export const answered = (
+  draft: string,
+  n: number,
+  typed: string,
+): { text: string; cursor: number } => {
+  const line = answerLine(draft, n)
+  const before = line.text.slice(0, line.cursor)
+  const lead = before.endsWith(': ') || before.endsWith(' ') ? '' : ' '
+  const text = `${before}${lead}${typed}${line.text.slice(line.cursor)}`
+
+  return { text, cursor: before.length + lead.length + typed.length }
+}
+
 /**
  * One thread as `/ot OT7` prints it for a person: a line saying which thread
  * and where it stands, its text, then its context and history under labels.
@@ -352,16 +468,7 @@ export const card = (
     thread.reason === undefined
       ? `*${thread.state}*`
       : `*${thread.state}:* ${thread.reason}`
-  const events = thread.history.map(event => {
-    const did = PAST[event.action] ?? event.action
-    // An open or import event's note is the thread's own text, already shown.
-    const isRepeat =
-      event.note === undefined ||
-      event.note === thread.text ||
-      event.note === thread.reason
-
-    return `- ${dim(`${stamp(event.at)}  ${isRepeat ? did : `${did}: ${event.note}`}`)}`
-  })
+  const events = historyOf(thread).map(line => `- ${dim(line)}`)
 
   // Everything under the first line is a block quote, which the transcript
   // draws with a bar down its left edge on every line, wrapped ones too. So
@@ -433,21 +540,21 @@ export const citedHandles = (text: string): number[] => [
   ...new Set([...text.matchAll(/\bOT(\d+)\b/g)].map(match => Number(match[1]))),
 ]
 
-/** The in-reply block for the given handles, in the format replies use. */
-export const block = (registry: Registry, handles: readonly number[]): string => {
-  const rows = handles
+/**
+ * What a turn did to the given threads, as the one line the plugin adds
+ * after a reply that didn't mention them. The transcript draws a notice on
+ * a single line, so several changes are joined, not listed.
+ */
+export const notice = (registry: Registry, handles: readonly number[]): string =>
+  handles
     .map(n => registry.threads.find(thread => thread.n === n))
     .filter(thread => thread !== undefined)
     .map(thread =>
       thread.state === 'closed'
-        ? `- \`${handle(thread.n)}\` — Closed: ${thread.reason ?? 'resolved'}`
-        : thread.state === 'open'
-          ? `- \`${handle(thread.n)}\` — ${thread.text}`
-          : `- \`${handle(thread.n)}\` — ${thread.state === 'waiting' ? 'Waiting' : 'Parked'}: ${thread.text}`,
+        ? `${handle(thread.n)} closed: ${thread.reason ?? 'resolved'}`
+        : `${handle(thread.n)} ${thread.state}: ${thread.text}`,
     )
-
-  return rows.length === 0 ? '' : ['---', '', '**Open Threads**', '', ...rows].join('\n')
-}
+    .join(' · ')
 
 /**
  * The states `/ot`'s arguments name: any of the four, `all`, or `some`
@@ -654,6 +761,28 @@ export const citation = (before: string, n: number): string => {
   }
 
   return citedHandles(group).includes(n) ? '' : `, ${handle(n)}`
+}
+
+/**
+ * The draft after a handle is pressed in command mode: `/ot OT7`, and each
+ * further press adds a handle, `/ot OT7, OT9`, none twice. A draft holding
+ * anything else is the person's own writing, which a slash command can't
+ * share a prompt with: no draft comes back, and it is left as it is.
+ */
+export const commandDraft = (
+  draft: string,
+  n: number,
+): { text: string; cursor: number } | undefined => {
+  const typed = draft.trim()
+  const rest = /^\/ot(\s|$)/i.test(typed) ? typed.slice(3).trim() : undefined
+  const named =
+    typed === '' || rest === '' ? [] : rest === undefined ? undefined : parseHandles(rest)
+
+  if (named === undefined) return undefined
+
+  const text = `/ot ${[...new Set([...named, n])].map(handle).join(', ')}`
+
+  return { text, cursor: text.length }
 }
 
 /**

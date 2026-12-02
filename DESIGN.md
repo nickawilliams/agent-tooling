@@ -1328,3 +1328,31 @@ band takes raw colors (hex, `rgb()`, `ansi256()`) for text, background,
 and border beside theme keys, and a color it can't read stops the whole
 band drawing with no error, so a color setting would have to be checked
 first.
+
+**Thread dialog, and the rules in the tool** (2026-12-02). `/ot OT7`
+asks about a thread in the engine's question dialog (`$.ui.ask`). A pane
+with buttons was tried first and dropped: it sat above the band and took
+its height. The dialog's body is plain text in one weight, its chip is
+cut at 12 characters, it takes four options at most, and its "Type
+something" and "Chat about this" rows are the engine's; a mod can't open
+the tabbed multi-question form (the engine refuses `AskUserQuestion`
+through `$.tool.call`). So the options are the same four in the same
+order for every state, "Leave it" first so Enter is harmless; the move a
+thread is already at does nothing. Waiting stays the agent's to set,
+since it needs a reason. Typed text is an answer for the model and goes
+into the prompt. A press on a handle builds the `/ot` command by
+default.
+
+On an Enterprise account, `cc-plugin-sec-default` skips every plugin's
+`prompt.compose` hook (and classic SessionStart and UserPromptSubmit
+hooks), so the convention never reached the model there; the tool, the
+per-prompt register, and the UI were let through. Looking at why showed
+the convention was misplaced: most of it is how to use the tool, which
+belongs in the tool's description, and the rest was the reply block, a
+leftover from when replies were the only view. Both are settled by
+putting the rules in the description and dropping the block. The
+plugin's end-of-turn notice, built as a fallback, is now the one report
+of changes a reply leaves out, as a single line since the transcript
+draws a notice on one. Seen working in both accounts. `CLAUDE_CONFIG_DIR`
+does redirect the user `CLAUDE.md` (tested with a marker file on
+2.1.331); `/memory` labels it `~/.claude/CLAUDE.md` regardless.

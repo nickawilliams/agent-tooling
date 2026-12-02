@@ -3,12 +3,18 @@ import { expect, mock, test } from 'claude-code/testing'
 import {
   answerLine,
   applyOps,
-  block,
+  notice,
   citation,
   citedHandles,
   emptyRegistry,
   fitted,
   card,
+  commandDraft,
+  askOf,
+  movesFor,
+  answered,
+  opFor,
+  typedFor,
   hiddenCounts,
   withinLines,
   wrappedLines,
@@ -77,8 +83,8 @@ test('a close needs a reason, and keeps its record (adb4:4640)', () => {
     'open',
     'close',
   ])
-  expect(block(closed.registry, [1])).toContain(
-    '- `OT1` — Closed: rotated by hand',
+  expect(notice(closed.registry, [1])).toContain(
+    'OT1 closed: rotated by hand',
   )
 })
 
@@ -277,7 +283,8 @@ test('the band lists the open threads on every surface', async ($, on) => {
     if (surface === 'terminal') {
       filled.length = 0
       await band.press({ key: 'band-1' })
-      expect(filled).toEqual(['replace:OT1: '])
+      // The default press builds the command that asks about the thread.
+      expect(filled).toEqual(['replace:/ot OT1'])
     }
 
     await band.unmount()
@@ -364,7 +371,10 @@ test('a band row is cut to the width it has', () => {
   expect(fitted('OT7 a long thread text', 10)).toBe('OT7 a lon…')
 })
 
-test('/ot sets what the band lists and stays out of the transcript', async ($, on) => {
+test(
+  '/ot sets what the band lists and stays out of the transcript',
+  { options: { record_view: 'print' } },
+  async ($, on) => {
   const stored = applyOps(
     emptyRegistry('session-d', 0),
     [
@@ -429,7 +439,8 @@ test('/ot sets what the band lists and stays out of the transcript', async ($, o
   // With nothing drawing a band, the list goes to the transcript instead.
   surfaces = []
   expect((await run('all')).text).toContain('`OT2` — Done.')
-})
+  },
+)
 
 test('the filter words name states, in the register\'s order', () => {
   expect(parseFilter('')).toEqual(['open'])
@@ -722,3 +733,64 @@ test(
     }
   },
 )
+
+test('the thread dialog offers the moves a state allows and applies the answer', () => {
+  for (const state of ['open', 'waiting', 'parked', 'closed'] as const) {
+    expect(movesFor(state)).toEqual(['close', 'park', 'reopen'])
+  }
+
+  const start = applyOps(
+    emptyRegistry('s', 0),
+    [{ action: 'open', text: 'One.', context: 'Why.' }],
+    1,
+  ).registry
+  const open = start.threads[0]!
+  const after = (answer: string) => {
+    const op = opFor(open, answer)
+
+    return op === undefined
+      ? open
+      : applyOps(start, [op], 2).registry.threads[0]!
+  }
+
+  expect(askOf(open)).toBe(
+    'OT1 (open)\n\nOne.\n\nContext: Why.\n\nChoose a move, or type an answer to put in your prompt.',
+  )
+  expect(after('Park').state).toBe('parked')
+  expect(after('Close').reason).toBe('Closed by the user from the thread dialog.')
+  expect(after('Leave it').state).toBe('open')
+  // Text typed under Other is an answer for the model, not a move.
+  expect(after('Use SQLite.').state).toBe('open')
+  expect(typedFor(open, ' Use SQLite. ')).toBe('Use SQLite.')
+  expect(typedFor(open, 'Park')).toBeUndefined()
+  expect(typedFor(open, 'Leave it')).toBeUndefined()
+  // It lands on the thread's own line in the draft, after what is there.
+  expect(answered('', 1, 'Use SQLite.').text).toBe('OT1: Use SQLite.')
+  expect(answered('OT2: yes', 1, 'Use SQLite.').text).toBe(
+    'OT2: yes\nOT1: Use SQLite.',
+  )
+  expect(answered('OT1: maybe', 1, 'or SQLite').text).toBe('OT1: maybe or SQLite')
+
+  const closed = after('Close')
+
+  // The move a thread is already at changes nothing.
+  expect(opFor(open, 'Reopen')).toBeUndefined()
+  expect(typedFor(open, 'Reopen')).toBeUndefined()
+  expect(opFor(closed, 'Close')).toBeUndefined()
+  expect(
+    applyOps(applyOps(start, [opFor(open, 'Close')!], 2).registry, [opFor(closed, 'Park')!], 3)
+      .registry.threads[0]!.state,
+  ).toBe('parked')
+  expect(opFor(closed, 'Reopen')).toEqual({ action: 'reopen', handle: 1 })
+})
+
+test('command mode builds an /ot command from the handles pressed', () => {
+  expect(commandDraft('', 7)?.text).toBe('/ot OT7')
+  expect(commandDraft('/ot OT7', 9)?.text).toBe('/ot OT7, OT9')
+  expect(commandDraft('/ot 7, OT9', 7)?.text).toBe('/ot OT7, OT9')
+  expect(commandDraft('/ot', 7)?.text).toBe('/ot OT7')
+  // A filter word or the person's own draft is not ours to rewrite.
+  expect(commandDraft('/ot all', 7)).toBeUndefined()
+  expect(commandDraft('half a thought', 7)).toBeUndefined()
+  expect(commandDraft('/other 7', 7)).toBeUndefined()
+})

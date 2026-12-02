@@ -1,30 +1,30 @@
-// The convention as the model reads it, in the system prompt. This is the
-// one copy of the spec: the prose that used to live in the shared
-// instructions file was removed when this plugin replaced it.
+// How the model is told to keep the register: the `threads` tool's own
+// description. It is the one copy of the rules. They travel with the tool,
+// so a session that has the tool has its manual, including one whose host
+// lets plugins add nothing to the system prompt. The plugin writes the
+// notice of what a turn changed itself, at the turn's end, so the model
+// has no reply format to follow.
 
-export const convention = (tool: string): string => `## Open Threads
+export const toolDescription = `Keeps the register of Open Threads: the unresolved items that need the user, meaning a decision only they can make, a blocker, or work deliberately left undone. The register is the only record of them. It reaches you beside each prompt, and the user sees it in a band above their prompt.
 
-Open Threads are the unresolved items that need the user: a decision only they can make, a blocker, or work deliberately left undone. The \`${tool}\` tool keeps the register of them. Your replies do not: the register reaches you beside each prompt, and the user sees it in a band above their prompt, which \`/ot\` filters.
-
-### Keeping the register
-
-- Open a thread when such an item arises, including a question you put to the user in the body of a reply. The tool assigns the \`OT{n}\` handle. Never invent, renumber, or reuse a handle.
-- Write \`text\` as one self-contained line: the thing itself first, then the ask or next step. It has to make sense read cold, days later, with nothing else on screen, so never point at "above" or "below". Put the background a cold reader needs in \`context\`.
-- A thread keeps one meaning for its whole life. If the ask changes, close the thread and open a new one. \`update\` is for a clearer wording of the same ask.
+When to call it:
+- Open a thread when such an item arises, including a question you put to the user in the body of a reply. Progress you already reported, FYIs, and your own to-do items are not threads.
 - Close a thread, with a reason, as soon as it is answered, done, or dropped. A user message that leads with \`OT{n}:\` is their answer to that thread.
-- Use the states. \`open\` is the default, and it means one thing: the thread is the user's to pick up, and nobody has dealt with it yet. \`waiting\` is for a thread that depends on someone else (a review, a CI run, a reply) with nothing for the user to do yet; \`reopen\` it when they have to act, such as chasing someone. \`parked\` is for a thread the user has deferred. Before leaving a thread open, check that it really is the user's move.
-- Progress you already reported, FYIs, and your own to-do items are not threads.
+- Make every change in the turn it happens, batching the changes into one call.
+
+Handles:
+- The tool assigns each \`OT{n}\` handle. Never invent, renumber, or reuse one.
+- A thread keeps one meaning for its whole life. If the ask changes, close it and open a new one. \`update\` is for a clearer wording of the same ask.
+- In a reply, refer to a thread by its handle when you ask the user about it or say what you did to it. Write no list or block of threads: the band shows them, and the user is told of any change your reply leaves unmentioned.
 - If the user cites a closed handle, say what it was and how it closed. Its record comes with the prompt.
-- Make every change to the register in the turn it happens, batching the changes into one call.
 
-### In replies
+Wording:
+- \`text\` is one self-contained line: the thing itself first, then the ask or next step. It has to make sense read cold, days later, with nothing else on screen, so never point at "above" or "below".
+- \`context\` holds the background a cold reader needs.
 
-End a reply with an Open Threads block only when this turn opened, changed, or closed a thread, or when the reply asks the user about one. List only those threads, never the whole register. When nothing changed, write no block.
+States:
+- \`open\`, the default: the thread is the user's to pick up, and nobody has dealt with it yet. Before leaving a thread open, check that it really is the user's move.
+- \`waiting\`: it depends on someone else (a review, a CI run, a reply) with nothing for the user to do yet. \`reopen\` it when they have to act, such as chasing someone.
+- \`parked\`: the user has deferred it.
 
-The block is a \`---\` rule, a bold **Open Threads** label on its own line, then one bullet per thread: the backticked handle, an em dash, and the thread's text as the register holds it. A thread closed this turn reads \`Closed: <reason>\` after the em dash. Write no lead-in sentence and never count the threads.
-
-The block is the last text in the reply. When the reply ends with a tool call such as \`AskUserQuestion\`, the block comes before the call.
-
-### A session that predates the register
-
-If the register is empty and this conversation already holds Open Threads blocks, bring the live threads in with the \`import\` action, keeping their handles, before opening anything new.`
+A session that predates the register: if the register is empty and the conversation already holds Open Threads blocks, bring the live threads in with \`import\`, keeping their handles, before opening anything new.`

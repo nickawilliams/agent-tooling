@@ -125,29 +125,40 @@ session start and any problem that has disabled it. Needs `jq` and
 Threads register outside the conversation, in a store keyed by session,
 so handles survive compaction and a resume. The model changes the
 register through one tool, which assigns each `OT{n}` handle; a thread
-is `open`, `waiting`, `parked`, or `closed`. The register rides
-beside every prompt, and the plugin adds the convention to the system
-prompt itself. Replies carry only the threads a turn opened, changed, or
-closed. A band above the prompt is the one view of it: in the terminal
-a bordered box with the title set into its top edge, then one row per
-thread (a mark for its state, then the handle in bold, then its text),
-open threads only by default, and a last line counting the states not
-listed. `/ot` chooses
-what the band lists: any of `open`, `waiting`, `parked`, `closed`,
-`some` (all but closed), or `all`, with `--sort=id` or `--sort=status`
-for the order; bare `/ot` goes back to the defaults. `/ot OT7` prints a
-thread with its context and history, several at once if several are
-named (`/ot OT3, OT4 and OT65`). Pressing a handle writes it into the
-prompt, as an `OT7: ` answer line or as a comma-joined citation.
+is `open`, `waiting`, `parked`, or `closed`. The rules for keeping the
+register are the tool's own description (`hooks/convention.ts`, the one
+copy), and the register rides beside every prompt. The plugin adds
+nothing to the system prompt, so it works the same where a host stops
+plugins doing that, as an Enterprise account does. The model writes no
+list of threads in its replies: when a turn changes a thread the reply
+doesn't mention, the plugin adds one line saying so.
+
+A band above the prompt is the one view of the register: in the
+terminal a bordered box with the title set into its top edge, then one
+row per thread (a mark for its state, then the handle in bold, then its
+text), open threads only by default, and a last line counting the states
+not listed. `/ot` chooses what the band lists: any of `open`,
+`waiting`, `parked`, `closed`, `some` (all but closed), or `all`, with
+`--sort=id` or `--sort=status` for the order; bare `/ot` goes back to
+the defaults. The list is printed in the transcript only where no band
+shows it.
+
+`/ot OT7` asks about a thread in Claude Code's own question dialog,
+showing its text and context: leave it, close, park, or reopen it, or
+type an answer, which is put in the prompt as `OT7: <answer>` to send.
+Several handles (`/ot OT3, OT4 and OT65`) are asked in turn. Pressing a
+handle in the band builds that command, `/ot OT7, OT9`; settings can
+make a press write an `OT7: ` answer line or a comma-joined citation
+instead, and make `/ot OT7` print the thread's full record.
+
 Settings (`/config`) cover the default filter and sort, where the title
 sits or whether it shows, whether a state is a mark or a `(parked)`
-prefix, whether the marks are Nerd Font icons, whether long text wraps or is cut, a cap on the band's lines, and what
-a press does. The list is printed in the
-transcript only where no band shows it. It replaced the "Open Threads"
-section of the global instructions on 2026-12-01, so the plugin's
-`hooks/convention.ts` is the one copy of the convention. A session that
-was already running picks it up on `/reload-plugins`. Check the plugin
-with `claude plugin validate` and `claude plugin test` on its folder.
+prefix, whether the marks are Nerd Font icons, whether long text wraps
+or is cut, a cap on the band's lines, what `/ot OT7` does, and what a
+press does. The plugin replaced the "Open Threads" section of the global
+instructions on 2026-12-01. A session that was already running picks it
+up on `/reload-plugins`. Check the plugin with `claude plugin validate`
+and `claude plugin test` on its folder.
 
 ## Install
 

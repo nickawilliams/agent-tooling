@@ -39,12 +39,13 @@
     "press_action": {
       "type": "string",
       "title": "What pressing a thread handle does",
-      "description": "answer starts a new line in the prompt, such as \"OT7: \", with the cursor after it, one line per handle pressed. cite writes the handle at the cursor and joins handles pressed in a row with commas, such as \"OT7, OT9\".",
+      "description": "command builds an /ot command for the handles pressed, such as \"/ot OT7, OT9\", for you to run. answer starts a new line in the prompt, such as \"OT7: \", with the cursor after it, one line per handle pressed. cite writes the handle at the cursor and joins handles pressed in a row with commas, such as \"OT7, OT9\".",
       "options": [
+        "command",
         "answer",
         "cite"
       ],
-      "default": "answer"
+      "default": "command"
     },
     "state_style": {
       "type": "string",
@@ -77,6 +78,16 @@
       "title": "Use Nerd Font icons",
       "description": "Draw each thread state with an icon from a Nerd Font, in the terminal. Turn it on only if your terminal font is a Nerd Font; otherwise the icons show as empty boxes.",
       "default": false
+    },
+    "record_view": {
+      "type": "string",
+      "title": "What /ot OT7 does",
+      "description": "dialog asks about each named thread in a question dialog showing its text and context, with options to reopen, park, or close it. print writes the thread's full record, history included, into the transcript.",
+      "options": [
+        "dialog",
+        "print"
+      ],
+      "default": "dialog"
     }
   }
 }
