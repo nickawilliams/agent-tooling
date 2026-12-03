@@ -628,6 +628,100 @@ export const normalized = (registry: Registry): Registry => ({
 export const handleWidth = (threads: readonly Thread[]): number =>
   threads.reduce((most, thread) => Math.max(most, handle(thread.n).length), 0)
 
+/** A run of a thread's text as the band draws it: plain, or a link. */
+export type Segment = { text: string; href?: string }
+
+/**
+ * A URL as a `Link` will take it, or nothing. The engine refuses the whole
+ * tree a bad `href` is in, which would blank the band, so anything it
+ * wouldn't take is drawn as plain text instead: only `https:` (or
+ * `http://localhost`), printable ASCII, no user part, at most 2048 long.
+ */
+const linkable = (raw: string): string | undefined => {
+  try {
+    const url = new URL(raw)
+    const isWeb =
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' && url.hostname === 'localhost')
+
+    return isWeb &&
+      url.username === '' &&
+      url.href.length <= 2048 &&
+      /^[\x21-\x7e]+$/.test(url.href) &&
+      !url.href.includes('@')
+      ? url.href
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A thread's text as runs of plain text and links: a Markdown link
+ * `[label](url)` becomes its label, and a bare URL links to itself. The
+ * band draws text, not Markdown, so this is all of Markdown it reads.
+ */
+export const segments = (text: string): Segment[] => {
+  const pattern =
+    /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>()\]]+/g
+  const runs: Segment[] = []
+  let at = 0
+
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index ?? 0
+
+    if (start > at) runs.push({ text: text.slice(at, start) })
+
+    if (match[1] !== undefined) {
+      const href = linkable(match[2]!)
+
+      runs.push(href === undefined ? { text: match[0] } : { text: match[1], href })
+    } else {
+      // Punctuation closing the sentence is not part of the address.
+      const url = match[0].replace(/[.,;:!?'"]+$/, '')
+      const href = linkable(url)
+
+      runs.push(href === undefined ? { text: url } : { text: url, href })
+      if (url.length < match[0].length) {
+        runs.push({ text: match[0].slice(url.length) })
+      }
+    }
+
+    at = start + match[0].length
+  }
+
+  if (at < text.length) runs.push({ text: text.slice(at) })
+
+  return runs
+}
+
+/** A thread's text as the band shows it, links read as their labels. */
+export const shown = (text: string): string =>
+  segments(text)
+    .map(run => run.text)
+    .join('')
+
+/** Runs cut to a width, the end marked when anything was left out. */
+export const fittedRuns = (runs: readonly Segment[], columns: number): Segment[] => {
+  const length = runs.reduce((total, run) => total + run.text.length, 0)
+
+  if (length <= columns) return [...runs]
+
+  const cut: Segment[] = []
+  let room = Math.max(1, columns - 1)
+
+  for (const run of runs) {
+    if (room <= 0) break
+
+    const text = run.text.slice(0, room)
+
+    cut.push({ ...run, text })
+    room -= text.length
+  }
+
+  return [...cut, { text: '…' }]
+}
+
 /** A text cut to a width, its end marked when anything was left out. */
 export const fitted = (text: string, columns: number): string =>
   text.length <= columns ? text : `${text.slice(0, Math.max(1, columns - 1))}…`

@@ -1395,3 +1395,14 @@ dialog's `send`, but here the person's own command with the same words
 sits in the transcript just before it, and the register rides along as
 the command's `context`. Seen live: the model reports the register
 present, the typed command visible, and the sender as the plugin.
+
+**Links in the band** (2026-12-02). The band draws text, not Markdown,
+so a thread's `[label](url)` showed as written. The text is now split
+into runs, and a Markdown link or a bare URL is drawn with the engine's
+`Link` (an OSC 8 hyperlink in the terminal). A `Markdown` element was
+the other way; it would have taken the row's color, dimming, and
+truncation out of the plugin's hands. A `Link` given an address the
+engine won't take refuses the whole tree, as a bad color does, so only
+`https:` (or `http://localhost`) addresses in printable ASCII with no
+user part become links; the rest stay text. Widths and the line budget
+count what shows, not the Markdown.

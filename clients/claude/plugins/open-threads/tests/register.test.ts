@@ -10,7 +10,10 @@ import {
   fitted,
   card,
   commandDraft,
+  fittedRuns,
   parseAnswer,
+  segments,
+  shown,
   parseVerb,
   askOf,
   movesFor,
@@ -883,4 +886,31 @@ test('handles and then words are an answer to those threads', () => {
   expect(parseAnswer('9 and 13')).toBeUndefined()
   expect(parseAnswer('parked')).toBeUndefined()
   expect(parseAnswer('')).toBeUndefined()
+})
+
+test('links in a thread are read out of its text', () => {
+  expect(segments('See [EX-1](https://example.com/browse/EX-1) and go.')).toEqual([
+    { text: 'See ' },
+    { text: 'EX-1', href: 'https://example.com/browse/EX-1' },
+    { text: ' and go.' },
+  ])
+  // A bare address links to itself, less the sentence's own full stop.
+  expect(segments('Docs at https://example.com/a.')).toEqual([
+    { text: 'Docs at ' },
+    { text: 'https://example.com/a', href: 'https://example.com/a' },
+    { text: '.' },
+  ])
+  // What a Link would refuse is left as the text it was.
+  expect(segments('[x](http://example.com/)')).toEqual([{ text: '[x](http://example.com/)' }])
+  expect(segments('[x](https://me@example.com/)')).toEqual([
+    { text: '[x](https://me@example.com/)' },
+  ])
+  expect(segments('No links here.')).toEqual([{ text: 'No links here.' }])
+  expect(shown('See [EX-1](https://example.com/browse/EX-1).')).toBe('See EX-1.')
+  // Cut to a width by what shows, the link kept on what is left of it.
+  expect(fittedRuns(segments('Go [EX-1234](https://example.com/x) now'), 6)).toEqual([
+    { text: 'Go ' },
+    { text: 'EX', href: 'https://example.com/x' },
+    { text: '…' },
+  ])
 })

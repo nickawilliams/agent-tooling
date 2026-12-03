@@ -136,7 +136,7 @@ doesn't mention, the plugin adds one line saying so.
 A band above the prompt is the one view of the register: in the
 terminal a bordered box with the title set into its top edge, then one
 row per thread (a mark for its status, then the handle in bold, then its
-text), open threads only by default, and a last line counting the statuses
+text, with any link in it pressable), open threads only by default, and a last line counting the statuses
 not listed.
 
 The first word after `/ot` decides what it does. Bare, it turns the band

@@ -16,6 +16,9 @@ import {
   detail,
   detailsOf,
   fitted,
+  fittedRuns,
+  segments,
+  shown,
   ASK_CHIP,
   commandDraft,
   LEAVE_LABEL,
@@ -43,7 +46,7 @@ import {
   registerForModel,
   sessionOf,
 } from './lib'
-import type { Op, Sort } from './lib'
+import type { Op, Segment, Sort } from './lib'
 
 const TOOL = 'mcp__open-threads__threads'
 const COMMAND = 'ot'
@@ -740,7 +743,19 @@ export const register: Register = (on, options) => {
       return next(e)
     }
 
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Text } = $.ui.resolve(e)
+    // A thread's text with its links made pressable. Text with no link in
+    // it stays one string.
+    const drawn = (runs: readonly Segment[]) =>
+      runs.some(run => run.href !== undefined)
+        ? runs.map(run =>
+            run.href === undefined ? (
+              run.text
+            ) : (
+              <Link href={run.href}>{run.text}</Link>
+            ),
+          )
+        : runs.map(run => run.text).join('')
 
     // One row per listed thread, up to the `max_lines` budget when one is
     // set. Without one, a band taller than its slot is the engine's to
@@ -762,7 +777,7 @@ export const register: Register = (on, options) => {
     const rows = withinLines(
       sorted,
       thread =>
-        isGrid && wrapsText ? wrappedLines(prefixed(thread), room) : 1,
+        isGrid && wrapsText ? wrappedLines(shown(prefixed(thread)), room) : 1,
       maxLines,
     )
     // Under the rows, one line counts the threads not on show, by status:
@@ -832,7 +847,7 @@ export const register: Register = (on, options) => {
                 dimColor={isDimmed(thread, true)}
                 wrap="wrap"
               >
-                {label(thread)}
+                {drawn(segments(label(thread)))}
               </Text>
             </Box>
           </Box>
@@ -886,7 +901,11 @@ export const register: Register = (on, options) => {
               dimColor={isDimmed(thread, isGrid)}
               wrap={isGrid ? undefined : 'truncate-end'}
             >
-              {isGrid ? fitted(label(thread), room) : label(thread)}
+              {drawn(
+                isGrid
+                  ? fittedRuns(segments(label(thread)), room)
+                  : segments(label(thread)),
+              )}
             </Text>
           ))}
           {unseen !== '' && (
