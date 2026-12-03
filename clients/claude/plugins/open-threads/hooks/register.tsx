@@ -7,6 +7,7 @@ import {
   answerLine,
   applyOps,
   notice,
+  parseAnswer,
   parseVerb,
   verbOps,
   byStatus,
@@ -366,7 +367,7 @@ export const register: Register = (on, options) => {
       description:
         'Show or hide the Open Threads band, filter it, or act on threads by handle',
       argumentHint:
-        '[<n>… | close|park|reopen|show <n>… [reason] | open|waiting|parked|closed|active|all | reset] [--sort=id]',
+        '[<n>… [answer] | close|park|reopen|show <n>… [reason] | open|waiting|parked|closed|active|all | reset] [--sort=id]',
     })
     await load($)
     await sweep($)
@@ -517,6 +518,41 @@ export const register: Register = (on, options) => {
       return { text: lines.join('\n'), isTextDisplayOnly: true }
     }
 
+    // Handles and then words are the person's answer to those threads. It
+    // is sent to the model as a prompt, `OT7, OT9: <words>`, so one command
+    // answers a thread. A prompt the plugin submits is recorded as the
+    // plugin's, and the plugin's own prompt hook doesn't see it; but the
+    // command the person typed, with the same words, is in the transcript
+    // just before it, and the register goes along as the command's context.
+    const said = asked === undefined ? parseAnswer(args) : undefined
+
+    if (said !== undefined) {
+      const missing = said.handles.filter(
+        n => !registry.threads.some(thread => thread.n === n),
+      )
+
+      if (missing.length > 0) {
+        return {
+          text: `${missing.map(handle).join(', ')}: no such thread. Nothing was sent.`,
+          isTextDisplayOnly: true,
+        }
+      }
+
+      const text = `${said.handles.map(handle).join(', ')}: ${said.message}`
+
+      // A prompt can't be submitted from inside the command's own hook: it
+      // would wait on the turn the hook is holding. So it goes once the
+      // hook has returned.
+      $.clock.after(0, () => {
+        void $.prompt.submit({ text }).catch(async () => {
+          // Where a prompt can't be sent, it is left in the box to send.
+          await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
+        })
+      })
+
+      return { context: [registerForModel(registry, now)] }
+    }
+
     // `/ot debug` says where the session draws, for when a band is missing:
     // a remote app shows mod UI only once it has attached as a surface.
     if (word === 'debug') {
@@ -662,6 +698,7 @@ export const register: Register = (on, options) => {
           '  /ot open|waiting|parked|closed|active|all [--sort=id|status]',
           '  /ot reset                    back to your default view',
           '  /ot 7, 9                     ask about threads',
+          '  /ot 7, 9 <your answer>       answer threads',
           '  /ot close|park 7 [reason]    close or park threads',
           '  /ot reopen 7                 reopen threads',
           '  /ot show 7                   print a thread with its history',

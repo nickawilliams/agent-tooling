@@ -39,10 +39,11 @@ Suggested order: 1 with 5, then 4, with 2 and 3 riding along.
       `/ot show`), `answer_delivery` (once OT24 is decided), and the
       `cite` press mode. Give what remains a consistent naming pattern.
 
-- [ ] **5. Make a wrong invocation helpful.** `/ot OT9 some text` should
-      explain how to answer a thread (type `OT9: some text` as a normal
-      message), and an unknown first word should list the verbs and the
-      filters.
+- [x] **5. Make a wrong invocation helpful.** An unknown first word
+      lists the verbs and the filters. `/ot 9, 13 some text` was the
+      wrong invocation that prompted this; it is now a form of its own,
+      sending `OT9, OT13: some text` to the model as the answer to those
+      threads.
 
 - [ ] **Follow-ups.** Close OT18, which recommendation 4 mostly removes.
       Decide OT24 before removing `answer_delivery`. Update `README.md`

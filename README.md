@@ -149,6 +149,9 @@ a thread with its context and history. `/ot debug` says where the band
 draws. The list is printed in the transcript only where no band shows
 it.
 
+Handles followed by words answer those threads in one step:
+`/ot 7, 9 go ahead` sends `OT7, OT9: go ahead` to the model.
+
 `/ot OT7` asks about a thread in Claude Code's own question dialog,
 showing its text and context: leave it, close, park, or reopen it, or
 type an answer, which is put in the prompt as `OT7: <answer>` to send.

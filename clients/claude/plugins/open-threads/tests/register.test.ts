@@ -10,6 +10,7 @@ import {
   fitted,
   card,
   commandDraft,
+  parseAnswer,
   parseVerb,
   askOf,
   movesFor,
@@ -863,4 +864,23 @@ test('a register stored with the old field name reads the same', () => {
     applyOps(emptyRegistry('s', 0), [{ action: 'open', text: 'Two.', state: 'parked' }], 1)
       .registry.threads[0]!.status,
   ).toBe('parked')
+})
+
+test('handles and then words are an answer to those threads', () => {
+  expect(parseAnswer('9 go ahead')).toEqual({ handles: [9], message: 'go ahead' })
+  expect(parseAnswer('OT9, 13 and 15 sure, do it')).toEqual({
+    handles: [9, 13, 15],
+    message: 'sure, do it',
+  })
+  // An "and" that isn't between handles belongs to the answer.
+  expect(parseAnswer('9 and then tell me')).toEqual({
+    handles: [9],
+    message: 'and then tell me',
+  })
+  expect(parseAnswer('9: 3 is enough')).toEqual({ handles: [9], message: '3 is enough' })
+  // Handles alone ask about the threads, and a view is not an answer.
+  expect(parseAnswer('9, 13')).toBeUndefined()
+  expect(parseAnswer('9 and 13')).toBeUndefined()
+  expect(parseAnswer('parked')).toBeUndefined()
+  expect(parseAnswer('')).toBeUndefined()
 })

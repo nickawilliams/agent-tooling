@@ -1385,3 +1385,13 @@ message", not as the person's own; and the register doesn't ride with
 it, since the plugin's prompt hook doesn't see a prompt the plugin
 submits and the call can't carry context. An approval sent that way has
 a plugin's authority, so sending stays opt-in.
+
+**Answering from the command** (2026-12-02). `/ot 7, 9 <words>` sends
+`OT7, OT9: <words>` as a prompt. The engine refuses `$.prompt.submit`
+from inside a `command.run` hook (it would wait on the turn the hook
+holds), so the send is put off with `$.clock.after(0, …)` until the hook
+has returned. The prompt is recorded as the plugin's, as with the
+dialog's `send`, but here the person's own command with the same words
+sits in the transcript just before it, and the register rides along as
+the command's `context`. Seen live: the model reports the register
+present, the typed command visible, and the sender as the plugin.

@@ -778,6 +778,60 @@ export type Verb = 'close' | 'park' | 'reopen' | 'show'
  * `park OT9, OT13`, `reopen 9`, `show 9 and 12`. The handles come first,
  * and whatever follows them is the reason. No verb leading: undefined.
  */
+/**
+ * The handles a run of words leads with, and whatever follows them:
+ * `9, OT13 and 15 go ahead` is 9, 13, 15 and "go ahead". An "and" counts
+ * only between two handles, and a colon ends the handles, so words that
+ * start with a number can follow one: `9: 3 tries were enough`.
+ */
+export const leadingHandles = (
+  text: string,
+): { handles: number[]; rest: string } => {
+  const words = text.split(/\s+/).filter(word => word !== '')
+  const handlesOf = (word: string): number[] | undefined => {
+    const parts = word.replace(/:$/, '').split(',').filter(part => part !== '')
+    const numbers = parts.map(part =>
+      /^(OT)?\d+$/i.test(part) ? asNumber(part) : undefined,
+    )
+
+    return parts.length === 0 || numbers.some(n => n === undefined)
+      ? undefined
+      : (numbers as number[])
+  }
+  const handles: number[] = []
+  let at = 0
+
+  for (; at < words.length; at += 1) {
+    const word = words[at]!
+    const next = words[at + 1]
+
+    if (
+      word.toLowerCase() === 'and' &&
+      handles.length > 0 &&
+      next !== undefined &&
+      handlesOf(next) !== undefined
+    ) {
+      continue
+    }
+
+    const found = handlesOf(word)
+
+    if (found === undefined) break
+
+    handles.push(...found)
+
+    if (word.endsWith(':')) {
+      at += 1
+      break
+    }
+  }
+
+  return {
+    handles: [...new Set(handles)],
+    rest: words.slice(at).join(' ').replace(/^[-–—:]\s*/, '').trim(),
+  }
+}
+
 export const parseVerb = (
   args: string,
 ): { verb: Verb; handles: number[]; reason?: string } | undefined => {
@@ -785,38 +839,28 @@ export const parseVerb = (
 
   if (match === null) return undefined
 
-  const words = (match[2] ?? '').split(/\s+/).filter(word => word !== '')
-  const handles: number[] = []
-  let at = 0
-
-  for (; at < words.length; at += 1) {
-    const word = words[at]!
-
-    if (word.toLowerCase() === 'and' && handles.length > 0) continue
-
-    const parts = word.replace(/:$/, '').split(',').filter(part => part !== '')
-    const numbers = parts.map(part =>
-      /^(OT)?\d+$/i.test(part) ? asNumber(part) : undefined,
-    )
-
-    if (parts.length === 0 || numbers.some(n => n === undefined)) break
-
-    handles.push(...(numbers as number[]))
-
-    // A colon ends the handles: `close 9: fixed`.
-    if (word.endsWith(':')) {
-      at += 1
-      break
-    }
-  }
-
-  const reason = words.slice(at).join(' ').replace(/^[-–—:]\s*/, '').trim()
+  const { handles, rest } = leadingHandles(match[2] ?? '')
 
   return {
     verb: match[1]!.toLowerCase() as Verb,
-    handles: [...new Set(handles)],
-    ...(reason === '' ? {} : { reason }),
+    handles,
+    ...(rest === '' ? {} : { reason: rest }),
   }
+}
+
+/**
+ * `/ot`'s arguments when they are an answer to threads: handles, then what
+ * the person has to say about them, `9, 13 go ahead`. Handles alone ask
+ * about the threads instead, and anything not led by a handle is no answer.
+ */
+export const parseAnswer = (
+  args: string,
+): { handles: number[]; message: string } | undefined => {
+  const { handles, rest } = leadingHandles(args)
+
+  return handles.length === 0 || rest === ''
+    ? undefined
+    : { handles, message: rest }
 }
 
 /**
