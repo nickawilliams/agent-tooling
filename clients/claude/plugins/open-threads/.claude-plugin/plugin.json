@@ -1,7 +1,7 @@
 {
   "name": "open-threads",
   "version": "0.1.0",
-  "description": "Keep the Open Threads register in a per-session store: stable OT handles, thread states, a band above the prompt, and /ot",
+  "description": "Keep the Open Threads register in a per-session store: stable OT handles, thread statuses, a band above the prompt, and /ot",
   "author": {
     "name": "nickawilliams"
   },
@@ -17,7 +17,7 @@
     "default_sort": {
       "type": "string",
       "title": "Order of the band's rows by default",
-      "description": "status groups threads by state, open first; id lists them in handle order whatever their state. /ot --sort= overrides it for the session.",
+      "description": "status groups threads by status, open first; id lists them in handle order whatever their status. /ot --sort= overrides it for the session.",
       "options": [
         "status",
         "id"
@@ -47,10 +47,10 @@
       ],
       "default": "command"
     },
-    "state_style": {
+    "status_style": {
       "type": "string",
-      "title": "How a thread state is shown",
-      "description": "glyph puts a one-character mark in a column before each handle: ● open, ⧗ waiting, ○ parked, ✓ closed. prefix writes the state before the text of a thread that is not open, such as \"(parked)\".",
+      "title": "How a thread status is shown",
+      "description": "glyph puts a one-character mark in a column before each handle: ● open, ⧗ waiting, ○ parked, ✓ closed. prefix writes the status before the text of a thread that is not open, such as \"(parked)\".",
       "options": [
         "glyph",
         "prefix"
@@ -76,7 +76,7 @@
     "nerd_font": {
       "type": "boolean",
       "title": "Use Nerd Font icons",
-      "description": "Draw each thread state with an icon from a Nerd Font, in the terminal. Turn it on only if your terminal font is a Nerd Font; otherwise the icons show as empty boxes.",
+      "description": "Draw each thread status with an icon from a Nerd Font, in the terminal. Turn it on only if your terminal font is a Nerd Font; otherwise the icons show as empty boxes.",
       "default": false
     },
     "record_view": {

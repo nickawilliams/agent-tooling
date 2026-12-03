@@ -55,7 +55,7 @@ test('handles are never reused after a close (adb4:7391)', () => {
 
   expect(again.touched).toEqual([3])
   expect(again.registry.next).toBe(4)
-  expect(again.registry.threads.map(thread => thread.state)).toEqual([
+  expect(again.registry.threads.map(thread => thread.status)).toEqual([
     'closed',
     'closed',
     'open',
@@ -71,7 +71,7 @@ test('a close needs a reason, and keeps its record (adb4:4640)', () => {
   const refused = applyOps(opened.registry, [{ action: 'close', handle: 1 }], 2)
 
   expect(refused.lines).toEqual(['OT1: close needs a reason.'])
-  expect(refused.registry.threads[0]?.state).toBe('open')
+  expect(refused.registry.threads[0]?.status).toBe('open')
 
   const closed = applyOps(
     opened.registry,
@@ -106,7 +106,7 @@ test('waiting and parked threads leave the open set (adb4:3827)', () => {
     2,
   )
 
-  expect(moved.registry.threads.map(thread => thread.state)).toEqual([
+  expect(moved.registry.threads.map(thread => thread.status)).toEqual([
     'waiting',
     'parked',
   ])
@@ -117,7 +117,7 @@ test('an import keeps the handle and lifts the high-water mark', () => {
     emptyRegistry('s', 0),
     [
       { action: 'import', handle: 46, text: 'Close the PR after the retest.' },
-      { action: 'import', handle: 84, text: 'Old item.', state: 'closed' },
+      { action: 'import', handle: 84, text: 'Old item.', status: 'closed' },
     ],
     1,
   )
@@ -244,7 +244,7 @@ test('the band lists the open threads on every surface', async ($, on) => {
     emptyRegistry('session-c', 0),
     [
       { action: 'open', text: 'Merge now or wait?' },
-      { action: 'open', text: 'Reviewer approval.', state: 'waiting' },
+      { action: 'open', text: 'Reviewer approval.', status: 'waiting' },
     ],
     1,
   ).registry
@@ -337,7 +337,7 @@ test('a conversation continued under a new id keeps its register', async ($, on)
   expect(String(listed.result)).toContain('Register of session session-new.')
 })
 
-test('a register stored under the old state name reads as open', () => {
+test('a register stored under the old status name reads as open', () => {
   // `needs-you` was renamed `open` on 2026-12-01.
   const stored = {
     ...emptyRegistry('s', 0),
@@ -346,7 +346,7 @@ test('a register stored under the old state name reads as open', () => {
       {
         n: 1,
         text: 'From before the rename.',
-        state: 'needs-you',
+        status: 'needs-you',
         openedAt: 0,
         updatedAt: 0,
         history: [],
@@ -354,7 +354,7 @@ test('a register stored under the old state name reads as open', () => {
     ],
   } as unknown as Parameters<typeof normalized>[0]
 
-  expect(normalized(stored).threads[0]?.state).toBe('open')
+  expect(normalized(stored).threads[0]?.status).toBe('open')
 
   const reopened = applyOps(
     applyOps(normalized(stored), [{ action: 'park', handle: 1 }], 1).registry,
@@ -363,7 +363,7 @@ test('a register stored under the old state name reads as open', () => {
   )
 
   expect(reopened.lines).toEqual(['Reopened OT1.'])
-  expect(reopened.registry.threads[0]?.state).toBe('open')
+  expect(reopened.registry.threads[0]?.status).toBe('open')
 })
 
 test('a band row is cut to the width it has', () => {
@@ -381,7 +381,7 @@ test(
       { action: 'open', text: 'Still open.' },
       { action: 'open', text: 'Done.' },
       { action: 'close', handle: 2, reason: 'done' },
-      { action: 'open', text: 'Deferred.', state: 'parked' },
+      { action: 'open', text: 'Deferred.', status: 'parked' },
     ],
     1,
   ).registry
@@ -442,7 +442,7 @@ test(
   },
 )
 
-test('the filter words name states, in the register\'s order', () => {
+test('the filter words name statuses, in the register\'s order', () => {
   expect(parseFilter('')).toEqual(['open'])
   expect(parseFilter('parked, open')).toEqual(['open', 'parked'])
   expect(parseFilter('all')).toEqual(['open', 'waiting', 'parked', 'closed'])
@@ -457,15 +457,15 @@ test('the last line names only what the rows leave out', () => {
     [
       { action: 'open', text: 'One.' },
       { action: 'open', text: 'Two.' },
-      { action: 'open', text: 'Three.', state: 'parked' },
+      { action: 'open', text: 'Three.', status: 'parked' },
       { action: 'open', text: 'Four.' },
       { action: 'close', handle: 4, reason: 'done' },
     ],
     1,
   ).registry
-  const open = registry.threads.filter(thread => thread.state === 'open')
+  const open = registry.threads.filter(thread => thread.status === 'open')
 
-  // A listed state is never named, even when it is the filter.
+  // A listed status is never named, even when it is the filter.
   expect(hiddenCounts(registry, open, ['open'])).toBe('+ 1 parked, 1 closed')
   // Rows that didn't fit are counted together.
   expect(hiddenCounts(registry, open.slice(0, 1), ['open'])).toBe(
@@ -489,7 +489,7 @@ test('--sort is a flag beside the filter words', () => {
   expect(parseSort('all --sort=age').sort).toBeUndefined()
 })
 
-test('rows are grouped by state, or put in handle order', () => {
+test('rows are grouped by status, or put in handle order', () => {
   const threads = applyOps(
     emptyRegistry('s', 0),
     [
@@ -503,8 +503,8 @@ test('rows are grouped by state, or put in handle order', () => {
     1,
   ).registry.threads
   const listed = [
-    ...threads.filter(thread => thread.state === 'open'),
-    ...threads.filter(thread => thread.state === 'closed'),
+    ...threads.filter(thread => thread.status === 'open'),
+    ...threads.filter(thread => thread.status === 'closed'),
   ]
 
   // Open first, then closed with the newest first.
@@ -520,7 +520,7 @@ test(
       emptyRegistry('session-e', 0),
       [
         { action: 'open', text: 'Open one.' },
-        { action: 'open', text: 'Parked one.', state: 'parked' },
+        { action: 'open', text: 'Parked one.', status: 'parked' },
         { action: 'open', text: 'Closed one.' },
         { action: 'close', handle: 3, reason: 'done' },
       ],
@@ -626,14 +626,14 @@ for (const [style, mark, prefix] of [
   ['prefix', false, true],
 ] as const) {
   test(
-    `state_style ${style} marks a parked thread`,
-    { options: { default_filter: 'some', state_style: style } },
+    `status_style ${style} marks a parked thread`,
+    { options: { default_filter: 'some', status_style: style } },
     async ($, on) => {
       const stored = applyOps(
         emptyRegistry('session-g', 0),
         [
           { action: 'open', text: 'Open one.' },
-          { action: 'open', text: 'Parked one.', state: 'parked' },
+          { action: 'open', text: 'Parked one.', status: 'parked' },
         ],
         1,
       ).registry
@@ -703,7 +703,7 @@ test('/ot OT7 prints a record a person can read', () => {
 })
 
 test(
-  'nerd_font swaps the state marks in the terminal only',
+  'nerd_font swaps the status marks in the terminal only',
   { options: { nerd_font: true } },
   async ($, on) => {
     const stored = applyOps(
@@ -734,9 +734,9 @@ test(
   },
 )
 
-test('the thread dialog offers the moves a state allows and applies the answer', () => {
-  for (const state of ['open', 'waiting', 'parked', 'closed'] as const) {
-    expect(movesFor(state)).toEqual(['close', 'park', 'reopen'])
+test('the thread dialog offers the moves a status allows and applies the answer', () => {
+  for (const status of ['open', 'waiting', 'parked', 'closed'] as const) {
+    expect(movesFor(status)).toEqual(['close', 'park', 'reopen'])
   }
 
   const start = applyOps(
@@ -756,11 +756,11 @@ test('the thread dialog offers the moves a state allows and applies the answer',
   expect(askOf(open)).toBe(
     'OT1 (open)\n\nOne.\n\nContext: Why.\n\nChoose a move, or type an answer to put in your prompt.',
   )
-  expect(after('Park').state).toBe('parked')
+  expect(after('Park').status).toBe('parked')
   expect(after('Close').reason).toBe('Closed by the user from the thread dialog.')
-  expect(after('Leave it').state).toBe('open')
+  expect(after('Leave it').status).toBe('open')
   // Text typed under Other is an answer for the model, not a move.
-  expect(after('Use SQLite.').state).toBe('open')
+  expect(after('Use SQLite.').status).toBe('open')
   expect(typedFor(open, ' Use SQLite. ')).toBe('Use SQLite.')
   expect(typedFor(open, 'Park')).toBeUndefined()
   expect(typedFor(open, 'Leave it')).toBeUndefined()
@@ -779,7 +779,7 @@ test('the thread dialog offers the moves a state allows and applies the answer',
   expect(opFor(closed, 'Close')).toBeUndefined()
   expect(
     applyOps(applyOps(start, [opFor(open, 'Close')!], 2).registry, [opFor(closed, 'Park')!], 3)
-      .registry.threads[0]!.state,
+      .registry.threads[0]!.status,
   ).toBe('parked')
   expect(opFor(closed, 'Reopen')).toEqual({ action: 'reopen', handle: 1 })
 })
@@ -793,4 +793,23 @@ test('command mode builds an /ot command from the handles pressed', () => {
   expect(commandDraft('/ot all', 7)).toBeUndefined()
   expect(commandDraft('half a thought', 7)).toBeUndefined()
   expect(commandDraft('/other 7', 7)).toBeUndefined()
+})
+
+test('a register stored with the old field name reads the same', () => {
+  const now = applyOps(
+    emptyRegistry('s', 0),
+    [{ action: 'open', text: 'One.', status: 'parked' }],
+    1,
+  ).registry
+  const { status, ...rest } = now.threads[0]!
+  const old = { ...now, threads: [{ ...rest, state: status }] } as unknown as typeof now
+  const read = normalized(old).threads[0]!
+
+  expect(read.status).toBe('parked')
+  expect('state' in read).toBe(false)
+  // The tool's older field name is still taken.
+  expect(
+    applyOps(emptyRegistry('s', 0), [{ action: 'open', text: 'Two.', state: 'parked' }], 1)
+      .registry.threads[0]!.status,
+  ).toBe('parked')
 })

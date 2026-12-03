@@ -1,13 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Registry, Thread, ThreadState } from '../types'
+import type { Registry, Thread, ThreadStatus } from '../types'
 import { toolDescription } from './convention'
 import {
   answerLine,
   applyOps,
   notice,
-  byState,
+  byStatus,
   citation,
   citedHandles,
   detail,
@@ -23,7 +23,7 @@ import {
   opFor,
   typedFor,
   NERD_GLYPH,
-  STATE_GLYPH,
+  STATUS_GLYPH,
   withinLines,
   wrappedLines,
   emptyRegistry,
@@ -46,10 +46,10 @@ const TOOL = 'mcp__open-threads__threads'
 const COMMAND = 'ot'
 const KEEP_DAYS = 90
 
-// Change the tag when a thread's fields or state names change: it declines what an earlier
+// Change the tag when a thread's fields or status names change: it declines what an earlier
 // version left in the session's state, which outlives a reload.
 const held = atom({ plugin: 'open-threads', key: 'registry' } as const, null, {
-  shape: 'registry-2',
+  shape: 'registry-3',
 })
 
 type Dollar = EngineInterface
@@ -76,7 +76,7 @@ const TITLE_COLOR = 'text'
 // Dimming has one level, so a closed row goes a step further than a
 // waiting or parked one by being dimmed from the theme's faintest gray.
 const CLOSED_COLOR = 'subtle'
-// The band's first column is one mark per state (the `state_style` setting).
+// The band's first column is one mark per status (the `status_style` setting).
 // Each is a single cell wide in a terminal and has no emoji form, which the
 // likelier marks (a pause sign, an hourglass) don't manage.
 const GLYPH_COLUMNS = 1
@@ -84,7 +84,7 @@ const GLYPH_COLUMNS = 1
 // In a terminal the dim attribute overrides the color beneath it, so a
 // closed row there shows its faint color undimmed; an app composes the two.
 const isDimmed = (thread: Thread, isGrid: boolean): boolean =>
-  thread.state === 'closed' ? !isGrid : thread.state !== 'open'
+  thread.status === 'closed' ? !isGrid : thread.status !== 'open'
 // The pane this plugin opened until 2026-12-01; closed where one is left.
 const OLD_PANE = 'open-threads'
 
@@ -248,7 +248,7 @@ const inputSchema = {
               'list',
             ],
             description:
-              'open: a new thread, the tool assigns its handle. update: reword the same ask, or add context. close: resolved or dropped, with a reason. park: the user deferred it. wait: it depends on someone else, the reason says who or what. reopen: back to open, from any other state. import: bring in a thread that already has a handle from before the register existed. list: change nothing and read the register back.',
+              'open: a new thread, the tool assigns its handle. update: reword the same ask, or add context. close: resolved or dropped, with a reason. park: the user deferred it. wait: it depends on someone else, the reason says who or what. reopen: back to open, from any other status. import: bring in a thread that already has a handle from before the register existed. list: change nothing and read the register back.',
           },
           handle: {
             type: ['integer', 'string'],
@@ -270,7 +270,7 @@ const inputSchema = {
             description:
               'Why it closed, why it is parked, or who or what it waits on.',
           },
-          state: {
+          status: {
             type: 'string',
             enum: ['open', 'waiting', 'parked', 'closed'],
             description:
@@ -285,23 +285,23 @@ const inputSchema = {
 export const register: Register = (on, options) => {
   // What a bare `/ot` goes back to, and what a session starts with: the
   // plugin's `default_filter` and `default_sort` settings. A value that names
-  // no filter or sort falls back to the open threads, grouped by state.
-  const defaultFilter: readonly ThreadState[] =
+  // no filter or sort falls back to the open threads, grouped by status.
+  const defaultFilter: readonly ThreadStatus[] =
     parseFilter(String(options.default_filter ?? '')) ?? ['open']
   const defaultSort: Sort = options.default_sort === 'id' ? 'id' : 'status'
   // The `title_position` setting also turns the title off: `hidden`, the
   // band is its rows alone.
   const hasTitle = options.title_position !== 'hidden'
-  // The `state_style` setting: a mark in a column before the handle, or a
-  // `(state)` prefix on the text of a thread that isn't open.
-  const hasGlyphs = options.state_style !== 'prefix'
+  // The `status_style` setting: a mark in a column before the handle, or a
+  // `(status)` prefix on the text of a thread that isn't open.
+  const hasGlyphs = (options.status_style ?? options.state_style) !== 'prefix'
   // The `text_overflow` setting: a thread too long for its row wraps onto
   // more lines, or is cut to one with an ellipsis.
   const wrapsText = options.text_overflow !== 'truncate'
   // The `max_lines` setting: the most lines of threads the band draws, with
   // the rest counted on its last line. 0 leaves the height to the engine.
   const maxLines = Math.max(0, Math.floor(Number(options.max_lines ?? 0)) || 0)
-  // The `nerd_font` setting: the state marks come from a Nerd Font. Only a
+  // The `nerd_font` setting: the status marks come from a Nerd Font. Only a
   // terminal draws in the person's own font, so an app keeps the plain marks.
   const hasNerdFont = options.nerd_font === true
   // The `record_view` setting: `/ot OT7` asks about the thread in the
@@ -320,9 +320,9 @@ export const register: Register = (on, options) => {
         ? 'center'
         : 'flex-start'
 
-  // Which states the band lists, and in what order. `/ot` sets both for the
+  // Which statuses the band lists, and in what order. `/ot` sets both for the
   // session; whichever it leaves out goes back to its default.
-  const shownStates = atom(
+  const shownStatuses = atom(
     { plugin: 'open-threads', key: 'filter' } as const,
     defaultFilter,
   )
@@ -374,7 +374,7 @@ export const register: Register = (on, options) => {
     // cites comes with its record: what it was, and how it ended.
     const cited = citedHandles(e.text)
       .map(n => registry.threads.find(thread => thread.n === n))
-      .filter((thread): thread is Thread => thread?.state === 'closed')
+      .filter((thread): thread is Thread => thread?.status === 'closed')
       .map(thread => `The user cites a closed thread.\n${detail(thread)}`)
 
     return next({
@@ -450,7 +450,7 @@ export const register: Register = (on, options) => {
     // a remote app shows mod UI only once it has attached as a surface.
     if (args.toLowerCase() === 'status') {
       const surfaces = await $.session.surfaces()
-      const filter = await read($, shownStates)
+      const filter = await read($, shownStatuses)
 
       return {
         text: [
@@ -479,7 +479,7 @@ export const register: Register = (on, options) => {
         const unknown = handles.filter(n => !known.includes(n))
         // One dialog per thread, in turn. The plugin owns the store, so a
         // chosen move changes the register with no model turn; the model
-        // reads the new state beside the next prompt. Text typed under Other
+        // reads the new status beside the next prompt. Text typed under Other
         // is the person's answer to the thread, for the model: it is written
         // into the prompt as `OT7: <answer>` once the dialogs are done, since
         // the prompt can't be filled while one is up. A dialog dismissed
@@ -497,7 +497,7 @@ export const register: Register = (on, options) => {
               const answer = await $.ui.ask(askOf(thread), {
                 options: [
                   LEAVE_LABEL,
-                  ...movesFor(thread.state).map(move => MOVE_LABEL[move]),
+                  ...movesFor(thread.status).map(move => MOVE_LABEL[move]),
                 ],
                 header: ASK_CHIP,
               })
@@ -543,7 +543,7 @@ export const register: Register = (on, options) => {
           registry,
           handles,
           isTerminalOnly,
-          hasNerdFont && isTerminalOnly ? NERD_GLYPH : STATE_GLYPH,
+          hasNerdFont && isTerminalOnly ? NERD_GLYPH : STATUS_GLYPH,
         ),
         isTextDisplayOnly: true,
       }
@@ -560,7 +560,7 @@ export const register: Register = (on, options) => {
       }
     }
 
-    await update($, shownStates, () => filter)
+    await update($, shownStatuses, () => filter)
     await update($, rowSort, () => sort)
 
     // The band shows the list, so the transcript repeats it only where the
@@ -577,9 +577,9 @@ export const register: Register = (on, options) => {
     isBandCollapsed = e.props.isCollapsed
     drawnOn.add(e.surface)
     const registry = await read($, held)
-    const filter = await read($, shownStates)
+    const filter = await read($, shownStatuses)
     const listed =
-      registry === null ? [] : filter.flatMap(state => byState(registry, state))
+      registry === null ? [] : filter.flatMap(status => byStatus(registry, status))
 
     // Nothing to list and nothing live: the band gives its rows back.
     if (
@@ -604,26 +604,26 @@ export const register: Register = (on, options) => {
       gutter -
       COLUMN_GAP -
       (hasGlyphs ? GLYPH_COLUMNS + COLUMN_GAP : 0)
-    const glyphOf = hasNerdFont && isGrid ? NERD_GLYPH : STATE_GLYPH
+    const glyphOf = hasNerdFont && isGrid ? NERD_GLYPH : STATUS_GLYPH
     const prefixed = (thread: Thread): string =>
-      hasGlyphs || thread.state === 'open'
+      hasGlyphs || thread.status === 'open'
         ? thread.text
-        : `(${thread.state}) ${thread.text}`
+        : `(${thread.status}) ${thread.text}`
     const rows = withinLines(
       sorted,
       thread =>
         isGrid && wrapsText ? wrappedLines(prefixed(thread), room) : 1,
       maxLines,
     )
-    // Under the rows, one line counts the threads not on show, by state:
+    // Under the rows, one line counts the threads not on show, by status:
     // those the filter leaves out and those that didn't fit. It starts in
     // the text column, under the thread texts.
     const unseen = hiddenCounts(registry, rows, filter)
     const label = prefixed
     const handleColor = (thread: Thread): string | undefined =>
-      thread.state === 'open'
+      thread.status === 'open'
         ? HANDLE_COLOR
-        : thread.state === 'closed'
+        : thread.status === 'closed'
           ? CLOSED_COLOR
           : undefined
 
@@ -656,7 +656,7 @@ export const register: Register = (on, options) => {
             {hasGlyphs && (
               <Box flexShrink={0}>
                 <Text color={handleColor(thread)} dimColor={isDimmed(thread, true)}>
-                  {glyphOf[thread.state]}
+                  {glyphOf[thread.status]}
                 </Text>
               </Box>
             )}
@@ -678,7 +678,7 @@ export const register: Register = (on, options) => {
             </Box>
             <Box width={room} flexShrink={1}>
               <Text
-                color={thread.state === 'closed' ? CLOSED_COLOR : undefined}
+                color={thread.status === 'closed' ? CLOSED_COLOR : undefined}
                 dimColor={isDimmed(thread, true)}
                 wrap="wrap"
               >
@@ -704,7 +704,7 @@ export const register: Register = (on, options) => {
                 color={handleColor(thread)}
                 dimColor={isDimmed(thread, isGrid)}
               >
-                {glyphOf[thread.state]}
+                {glyphOf[thread.status]}
               </Text>
             ))}
             {unseen !== '' && <Text> </Text>}
@@ -732,7 +732,7 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column" flexGrow={1} flexShrink={1}>
           {rows.map(thread => (
             <Text
-              color={thread.state === 'closed' ? CLOSED_COLOR : undefined}
+              color={thread.status === 'closed' ? CLOSED_COLOR : undefined}
               dimColor={isDimmed(thread, isGrid)}
               wrap={isGrid ? undefined : 'truncate-end'}
             >

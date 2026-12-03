@@ -1356,3 +1356,11 @@ of changes a reply leaves out, as a single line since the transcript
 draws a notice on one. Seen working in both accounts. `CLAUDE_CONFIG_DIR`
 does redirect the user `CLAUDE.md` (tested with a marker file on
 2.1.331); `/memory` labels it `~/.claude/CLAUDE.md` regardless.
+
+**One word: status** (2026-12-02). The code, the tool's field, and most
+settings said "state" while the sort and everyday speech said "status".
+Everything now says status: `ThreadStatus`, the thread's `status` field,
+the tool's `status` input, `status_style`. A stored register's `state`
+field is read and rewritten as `status` on load, the tool still takes
+`state`, and a saved `state_style` is still honored. The in-session
+shape tag went to `registry-3`.

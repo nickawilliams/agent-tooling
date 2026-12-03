@@ -3,7 +3,7 @@
  * and it is the user's to pick up. `waiting` and `parked` sit between open
  * and closed.
  */
-export type ThreadState = 'open' | 'waiting' | 'parked' | 'closed'
+export type ThreadStatus = 'open' | 'waiting' | 'parked' | 'closed'
 
 /** One change to a thread, kept so a closed handle can still be explained. */
 export type ThreadEvent = { at: number; action: string; note?: string }
@@ -15,7 +15,7 @@ export type Thread = {
   text: string
   /** Background a cold reader needs; shown by `/ot <n>`, not in replies. */
   context?: string
-  state: ThreadState
+  status: ThreadStatus
   /** Why it is closed, parked, or what it is waiting on. */
   reason?: string
   openedAt: number
@@ -35,8 +35,8 @@ declare module 'claude-code' {
   interface PluginState {
     'open-threads': {
       registry: Shaped<Registry | null>
-      /** The states the band lists; `/ot` sets it. */
-      filter: readonly ThreadState[]
+      /** The statuses the band lists; `/ot` sets it. */
+      filter: readonly ThreadStatus[]
       /** How the band orders its rows; `/ot --sort=` sets it. */
       sort: 'status' | 'id'
     }

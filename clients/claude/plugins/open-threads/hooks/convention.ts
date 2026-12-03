@@ -22,7 +22,7 @@ Wording:
 - \`text\` is one self-contained line: the thing itself first, then the ask or next step. It has to make sense read cold, days later, with nothing else on screen, so never point at "above" or "below".
 - \`context\` holds the background a cold reader needs.
 
-States:
+Statuses:
 - \`open\`, the default: the thread is the user's to pick up, and nobody has dealt with it yet. Before leaving a thread open, check that it really is the user's move.
 - \`waiting\`: it depends on someone else (a review, a CI run, a reply) with nothing for the user to do yet. \`reopen\` it when they have to act, such as chasing someone.
 - \`parked\`: the user has deferred it.

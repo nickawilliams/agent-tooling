@@ -135,8 +135,8 @@ doesn't mention, the plugin adds one line saying so.
 
 A band above the prompt is the one view of the register: in the
 terminal a bordered box with the title set into its top edge, then one
-row per thread (a mark for its state, then the handle in bold, then its
-text), open threads only by default, and a last line counting the states
+row per thread (a mark for its status, then the handle in bold, then its
+text), open threads only by default, and a last line counting the statuses
 not listed. `/ot` chooses what the band lists: any of `open`,
 `waiting`, `parked`, `closed`, `some` (all but closed), or `all`, with
 `--sort=id` or `--sort=status` for the order; bare `/ot` goes back to
@@ -152,7 +152,7 @@ make a press write an `OT7: ` answer line or a comma-joined citation
 instead, and make `/ot OT7` print the thread's full record.
 
 Settings (`/config`) cover the default filter and sort, where the title
-sits or whether it shows, whether a state is a mark or a `(parked)`
+sits or whether it shows, whether a status is a mark or a `(parked)`
 prefix, whether the marks are Nerd Font icons, whether long text wraps
 or is cut, a cap on the band's lines, what `/ot OT7` does, and what a
 press does. The plugin replaced the "Open Threads" section of the global

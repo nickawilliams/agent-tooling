@@ -1,7 +1,7 @@
 // The register's rules, free of the engine: every function here is pure, so
-// the tests exercise numbering and state changes without a session.
+// the tests exercise numbering and status changes without a session.
 
-import type { Registry, Thread, ThreadState } from '../types'
+import type { Registry, Thread, ThreadStatus } from '../types'
 
 export type Op = {
   action?: unknown
@@ -9,6 +9,8 @@ export type Op = {
   text?: unknown
   context?: unknown
   reason?: unknown
+  status?: unknown
+  /** The field's older name, still read. */
   state?: unknown
 }
 
@@ -20,7 +22,7 @@ export type Applied = {
   touched: number[]
 }
 
-const STATES: readonly ThreadState[] = ['open', 'waiting', 'parked', 'closed']
+const STATUSES: readonly ThreadStatus[] = ['open', 'waiting', 'parked', 'closed']
 
 export const handle = (n: number): string => `OT${n}`
 
@@ -48,8 +50,8 @@ export const asNumber = (value: unknown): number | undefined => {
 
 // `needs-you` was the name of `open` until 2026-12-01: registers stored
 // before then, and a model that remembers the old word, still say it.
-export const asState = (value: unknown): ThreadState | undefined =>
-  value === 'needs-you' ? 'open' : STATES.find(state => state === value)
+export const asStatus = (value: unknown): ThreadStatus | undefined =>
+  value === 'needs-you' ? 'open' : STATUSES.find(status => status === value)
 
 const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' ')
 
@@ -82,11 +84,11 @@ export const applyOps = (
 
   const move = (
     thread: Thread,
-    state: ThreadState,
+    status: ThreadStatus,
     action: string,
     reason: string | undefined,
   ): void => {
-    thread.state = state
+    thread.status = status
     thread.reason = reason
     thread.updatedAt = now
     thread.history = [...thread.history, { at: now, action, note: reason }]
@@ -108,9 +110,9 @@ export const applyOps = (
         continue
       }
 
-      const state = asState(op.state) ?? 'open'
+      const status = asStatus(op.status ?? op.state) ?? 'open'
 
-      if (state === 'closed') {
+      if (status === 'closed') {
         lines.push('open: a thread cannot be opened closed.')
         continue
       }
@@ -121,14 +123,14 @@ export const applyOps = (
         n,
         text: oneLine(text),
         context,
-        state,
+        status,
         reason,
         openedAt: now,
         updatedAt: now,
         history: [{ at: now, action: 'open', note: oneLine(text) }],
       })
       touched.add(n)
-      lines.push(`Opened ${handle(n)} (${state}).`)
+      lines.push(`Opened ${handle(n)} (${status}).`)
       continue
     }
 
@@ -145,12 +147,12 @@ export const applyOps = (
         continue
       }
 
-      const state = asState(op.state) ?? 'open'
+      const status = asStatus(op.status ?? op.state) ?? 'open'
       threads.push({
         n,
         text: oneLine(text),
         context,
-        state,
+        status,
         reason,
         openedAt: now,
         updatedAt: now,
@@ -159,11 +161,11 @@ export const applyOps = (
       next = Math.max(next, n + 1)
 
       // A thread imported already closed is history, not a change to report.
-      if (state !== 'closed') {
+      if (status !== 'closed') {
         touched.add(n)
       }
 
-      lines.push(`Imported ${handle(n)} (${state}).`)
+      lines.push(`Imported ${handle(n)} (${status}).`)
       continue
     }
 
@@ -226,14 +228,14 @@ export const applyOps = (
   }
 }
 
-export const byState = (registry: Registry, state: ThreadState): Thread[] =>
+export const byStatus = (registry: Registry, status: ThreadStatus): Thread[] =>
   registry.threads
-    .filter(thread => thread.state === state)
+    .filter(thread => thread.status === status)
     .sort((a, b) => a.n - b.n)
 
-/** Threads not yet closed, whatever their state. */
+/** Threads not yet closed, whatever their status. */
 export const liveCount = (registry: Registry): number =>
-  registry.threads.filter(thread => thread.state !== 'closed').length
+  registry.threads.filter(thread => thread.status !== 'closed').length
 
 const days = (from: number, now: number): string => {
   const count = Math.floor((now - from) / 86_400_000)
@@ -250,16 +252,16 @@ const row = (thread: Thread, now: number): string => {
 /** The register as the model reads it beside each prompt. */
 export const registerForModel = (registry: Registry, now: number): string => {
   const sections = [
-    ['Open (needs the user)', byState(registry, 'open')],
-    ['Waiting on someone else', byState(registry, 'waiting')],
-    ['Parked', byState(registry, 'parked')],
+    ['Open (needs the user)', byStatus(registry, 'open')],
+    ['Waiting on someone else', byStatus(registry, 'waiting')],
+    ['Parked', byStatus(registry, 'parked')],
   ] as const
   const body = sections
     .filter(([, threads]) => threads.length > 0)
     .map(([title, threads]) =>
       [`${title}:`, ...threads.map(thread => row(thread, now))].join('\n'),
     )
-  const closed = byState(registry, 'closed').map(thread => handle(thread.n))
+  const closed = byStatus(registry, 'closed').map(thread => handle(thread.n))
 
   return [
     '<open-threads-register>',
@@ -280,7 +282,7 @@ const when = (at: number): string => new Date(at).toISOString().slice(0, 16)
 export const detail = (thread: Thread): string =>
   [
     `\`${handle(thread.n)}\` — ${thread.text}`,
-    `State: ${thread.state}${thread.reason === undefined ? '' : ` (${thread.reason})`}`,
+    `Status: ${thread.status}${thread.reason === undefined ? '' : ` (${thread.reason})`}`,
     thread.context === undefined ? '' : `Context: ${thread.context}`,
     'History:',
     ...thread.history.map(
@@ -291,8 +293,8 @@ export const detail = (thread: Thread): string =>
     .filter(line => line !== '')
     .join('\n')
 
-/** One mark per state: the band's first column and a record's first line. */
-export const STATE_GLYPH: Record<ThreadState, string> = {
+/** One mark per status: the band's first column and a record's first line. */
+export const STATUS_GLYPH: Record<ThreadStatus, string> = {
   open: '●',
   waiting: '⧗',
   parked: '○',
@@ -305,7 +307,7 @@ export const STATE_GLYPH: Record<ThreadState, string> = {
  * one set keeps their weight and width alike. Written as escapes because
  * most editors and diffs can't draw them.
  */
-export const NERD_GLYPH: Record<ThreadState, string> = {
+export const NERD_GLYPH: Record<ThreadStatus, string> = {
   open: '\uf444',
   waiting: '\uf46a',
   parked: '\uf461',
@@ -351,18 +353,18 @@ export type ThreadMove = 'reopen' | 'park' | 'close'
 
 /**
  * The moves, in the order the dialog lists them after "Leave it". Every
- * state gets the same ones in the same places, so a number always means the
+ * status gets the same ones in the same places, so a number always means the
  * same thing; the move a thread is already at changes nothing. Waiting is
  * the agent's to set, since it needs saying who or what is waited on.
  */
-export const movesFor = (_state: ThreadState): readonly ThreadMove[] => [
+export const movesFor = (_status: ThreadStatus): readonly ThreadMove[] => [
   'close',
   'park',
   'reopen',
 ]
 
 /** Where a move leaves a thread. */
-const MOVE_STATE: Record<ThreadMove, ThreadState> = {
+const MOVE_STATUS: Record<ThreadMove, ThreadStatus> = {
   close: 'closed',
   park: 'parked',
   reopen: 'open',
@@ -382,7 +384,7 @@ export const LEAVE_LABEL = 'Leave it'
 
 /**
  * The chip the dialog draws above the question. It is cut at 12 characters
- * (found by trial), too few for a handle with its state, so it names the
+ * (found by trial), too few for a handle with its status, so it names the
  * kind of thing and the body's first line carries the handle.
  */
 export const ASK_CHIP = 'Open Thread'
@@ -394,7 +396,7 @@ export const ASK_CHIP = 'Open Thread'
  */
 export const askOf = (thread: Thread): string =>
   [
-    `${handle(thread.n)} (${thread.state})`,
+    `${handle(thread.n)} (${thread.status})`,
     '',
     thread.text,
     ...(thread.reason === undefined ? [] : ['', `Reason: ${thread.reason}`]),
@@ -409,9 +411,9 @@ export const askOf = (thread: Thread): string =>
  * answer changes nothing in the register.
  */
 export const opFor = (thread: Thread, answer: string): Op | undefined => {
-  const move = movesFor(thread.state).find(one => MOVE_LABEL[one] === answer)
+  const move = movesFor(thread.status).find(one => MOVE_LABEL[one] === answer)
 
-  if (move === undefined || MOVE_STATE[move] === thread.state) return undefined
+  if (move === undefined || MOVE_STATUS[move] === thread.status) return undefined
   if (move === 'reopen') return { action: 'reopen', handle: thread.n }
 
   return {
@@ -430,7 +432,7 @@ export const typedFor = (thread: Thread, answer: string): string | undefined => 
   const typed = answer.trim()
   const isLabel =
     answer === LEAVE_LABEL ||
-    movesFor(thread.state).some(move => MOVE_LABEL[move] === answer)
+    movesFor(thread.status).some(move => MOVE_LABEL[move] === answer)
 
   return isLabel || typed === '' ? undefined : typed
 }
@@ -458,7 +460,7 @@ export const answered = (
 export const card = (
   thread: Thread,
   isTerminal = false,
-  glyphs: Record<ThreadState, string> = STATE_GLYPH,
+  glyphs: Record<ThreadStatus, string> = STATUS_GLYPH,
 ): string => {
   // Markdown has no dim, so the history is dimmed with the terminal's own
   // code, and only where a terminal is the one drawing it.
@@ -466,8 +468,8 @@ export const card = (
     isTerminal ? `\u001b[2m${text}\u001b[22m` : text
   const standing =
     thread.reason === undefined
-      ? `*${thread.state}*`
-      : `*${thread.state}:* ${thread.reason}`
+      ? `*${thread.status}*`
+      : `*${thread.status}:* ${thread.reason}`
   const events = historyOf(thread).map(line => `- ${dim(line)}`)
 
   // Everything under the first line is a block quote, which the transcript
@@ -485,7 +487,7 @@ export const card = (
   return [
     // Inline code is drawn in a theme color, the nearest a command's output
     // has to the accent the band gives a handle.
-    `**\`${glyphs[thread.state]} ${handle(thread.n)}\`** · ${standing}`,
+    `**\`${glyphs[thread.status]} ${handle(thread.n)}\`** · ${standing}`,
     ...body,
   ].join('\n')
 }
@@ -522,7 +524,7 @@ export const detailsOf = (
   registry: Registry,
   handles: readonly number[],
   isTerminal = false,
-  glyphs: Record<ThreadState, string> = STATE_GLYPH,
+  glyphs: Record<ThreadStatus, string> = STATUS_GLYPH,
 ): string =>
   '\n' +
   handles
@@ -550,22 +552,22 @@ export const notice = (registry: Registry, handles: readonly number[]): string =
     .map(n => registry.threads.find(thread => thread.n === n))
     .filter(thread => thread !== undefined)
     .map(thread =>
-      thread.state === 'closed'
+      thread.status === 'closed'
         ? `${handle(thread.n)} closed: ${thread.reason ?? 'resolved'}`
-        : `${handle(thread.n)} ${thread.state}: ${thread.text}`,
+        : `${handle(thread.n)} ${thread.status}: ${thread.text}`,
     )
     .join(' · ')
 
 /**
- * The states `/ot`'s arguments name: any of the four, `all`, or `some`
+ * The statuses `/ot`'s arguments name: any of the four, `all`, or `some`
  * (all but the closed). No argument
- * is `fallback`, the configured default; a word that names no state is no
+ * is `fallback`, the configured default; a word that names no status is no
  * filter.
  */
 export const parseFilter = (
   args: string,
-  fallback: readonly ThreadState[] = ['open'],
-): ThreadState[] | undefined => {
+  fallback: readonly ThreadStatus[] = ['open'],
+): ThreadStatus[] | undefined => {
   const words = args.toLowerCase().split(/[\s,]+/).filter(word => word !== '')
 
   if (words.length === 0) {
@@ -573,48 +575,50 @@ export const parseFilter = (
   }
 
   if (words.includes('all')) {
-    return [...STATES]
+    return [...STATUSES]
   }
 
   // Everything not yet closed.
   if (words.includes('some')) {
-    return STATES.filter(state => state !== 'closed')
+    return STATUSES.filter(status => status !== 'closed')
   }
 
-  const states = words.map(asState)
+  const statuses = words.map(asStatus)
 
-  return states.every(state => state !== undefined)
-    ? STATES.filter(state => states.includes(state))
+  return statuses.every(status => status !== undefined)
+    ? STATUSES.filter(status => statuses.includes(status))
     : undefined
 }
 
-/** The threads in the given states, as `/ot` prints them where no band can. */
+/** The threads in the given statuses, as `/ot` prints them where no band can. */
 export const listing = (
   registry: Registry,
   now: number,
-  states: readonly ThreadState[],
+  statuses: readonly ThreadStatus[],
 ): string => {
   const titles = { open: 'Open', waiting: 'Waiting', parked: 'Parked', closed: 'Closed' }
-  const body = states
-    .map(state => [titles[state], byState(registry, state)] as const)
+  const body = statuses
+    .map(status => [titles[status], byStatus(registry, status)] as const)
     .filter(([, threads]) => threads.length > 0)
     .map(([title, threads]) =>
       [`**${title}**`, ...threads.map(thread => row(thread, now))].join('\n'),
     )
 
-  return body.length > 0 ? body.join('\n\n') : `No ${states.join(', ')} threads.`
+  return body.length > 0 ? body.join('\n\n') : `No ${statuses.join(', ')} threads.`
 }
 
 /**
- * A register as stored, brought to the shape this version reads: a state
+ * A register as stored, brought to the shape this version reads: a status
  * name that has since changed is mapped to its new one.
  */
 export const normalized = (registry: Registry): Registry => ({
   ...registry,
-  threads: registry.threads.map(thread => ({
-    ...thread,
-    state: asState(thread.state) ?? 'open',
-  })),
+  threads: registry.threads.map(stored => {
+    // A register written before 2026-12-02 calls the field `state`.
+    const { state, ...thread } = stored as Thread & { state?: unknown }
+
+    return { ...thread, status: asStatus(thread.status ?? state) ?? 'open' }
+  }),
 })
 
 /** The width of the widest handle among threads, so a column fits them all. */
@@ -626,7 +630,7 @@ export const fitted = (text: string, columns: number): string =>
   text.length <= columns ? text : `${text.slice(0, Math.max(1, columns - 1))}…`
 
 /**
- * What the rows leave out, as one line: `+ 3 parked, 9 closed`. A state the
+ * What the rows leave out, as one line: `+ 3 parked, 9 closed`. A status the
  * filter lists is never named: its threads are the rows. If some of those
  * rows didn't fit, they are counted together as `more`. Empty when nothing
  * is left out.
@@ -634,19 +638,19 @@ export const fitted = (text: string, columns: number): string =>
 export const hiddenCounts = (
   registry: Registry,
   shown: readonly Thread[],
-  filter: readonly ThreadState[],
+  filter: readonly ThreadStatus[],
 ): string => {
   const listed = filter.reduce(
-    (count, state) => count + byState(registry, state).length,
+    (count, status) => count + byStatus(registry, status).length,
     0,
   )
   const overflow = listed - shown.length
   const counts = [
     overflow > 0 ? `${overflow} more` : '',
-    ...STATES.filter(state => !filter.includes(state)).map(state => {
-      const count = byState(registry, state).length
+    ...STATUSES.filter(status => !filter.includes(status)).map(status => {
+      const count = byStatus(registry, status).length
 
-      return count > 0 ? `${count} ${state}` : ''
+      return count > 0 ? `${count} ${status}` : ''
     }),
   ].filter(count => count !== '')
 
@@ -703,7 +707,7 @@ export const withinLines = (
   return kept
 }
 
-/** How the band orders its rows: grouped by state, or by handle number. */
+/** How the band orders its rows: grouped by status, or by handle number. */
 export type Sort = 'status' | 'id'
 
 /**
@@ -732,16 +736,16 @@ export const parseSort = (
 }
 
 /**
- * The listed threads in the order the band draws them. Grouped by state, the
+ * The listed threads in the order the band draws them. Grouped by status, the
  * closed ones read newest first, since the recent ones are the ones looked
- * for; sorted by id, every thread is in handle order whatever its state.
+ * for; sorted by id, every thread is in handle order whatever its status.
  */
 export const ordered = (listed: readonly Thread[], sort: Sort): Thread[] =>
   sort === 'id'
     ? [...listed].sort((a, b) => a.n - b.n)
     : [
-        ...listed.filter(thread => thread.state !== 'closed'),
-        ...listed.filter(thread => thread.state === 'closed').reverse(),
+        ...listed.filter(thread => thread.status !== 'closed'),
+        ...listed.filter(thread => thread.status === 'closed').reverse(),
       ]
 
 /**
