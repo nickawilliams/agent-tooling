@@ -735,7 +735,7 @@ test('/ot OT7 prints a record a person can read', () => {
 })
 
 test(
-  'nerd_font swaps the status marks in the terminal only',
+  'nerd_font swaps the status marks, as an image in an app',
   { options: { nerd_font: true } },
   async ($, on) => {
     const stored = applyOps(
@@ -753,16 +753,16 @@ test(
 
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-    for (const [surface, mark] of [
-      ['terminal', '\uf444'],
-      ['desktop', '●'],
-    ] as const) {
-      const band = await $.ui.mount({ ...BAND, surface })
-      expect(
-        await band.find({ type: 'Text', text: new RegExp(`^${mark}$`, 'u') }),
-      ).toBeDefined()
-      await band.unmount()
-    }
+    // A terminal draws the icon as text from its own font.
+    const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await terminal.find({ type: 'Text', text: /^\uf444$/u })).toBeDefined()
+    await terminal.unmount()
+
+    // An app has no such font, so it gets the icon's outline as an image.
+    const app = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await app.find({ type: 'Svg' })).toBeDefined()
+    expect(await app.find({ type: 'Text', text: /^[●\uf444]$/u })).toBeUndefined()
+    await app.unmount()
   },
 )
 

@@ -1322,8 +1322,16 @@ both the band and the prompt while it is up.
 **Nerd Font icons** (2026-12-01). A `nerd_font` setting, off by default,
 swaps the state marks for Octicons from a Nerd Font: U+F444 open, U+F46A
 waiting, U+F461 parked, U+F42E closed, picked by eye in the terminal.
-They apply only where a terminal draws, since an app uses its own font,
-and to the first line of a printed record. Also found by trial: the
+A terminal draws them from its own font, as does the first line of a
+printed record. The desktop app draws them as images (2026-12-02): each
+icon's outline, taken from a Nerd Font's glyph (the waiting one is
+`oct-sync`, the parked one `oct-bookmark`), goes to the `Svg` element in
+a fixed color, since an image takes no theme key. The image is 14 by 20
+pixels with the icon centered, 20 being the app's line of text; at 14
+tall the icon rode three pixels high. Two routes failed first: the app
+does not fall back to an installed Nerd Font for the code points, and a
+Markdown code span, which the app does set in its code font, comes with
+a box around it. Also found by trial: the
 band takes raw colors (hex, `rgb()`, `ansi256()`) for text, background,
 and border beside theme keys, and a color it can't read stops the whole
 band drawing with no error, so a color setting would have to be checked

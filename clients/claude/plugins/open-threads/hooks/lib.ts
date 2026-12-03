@@ -314,6 +314,44 @@ export const NERD_GLYPH: Record<ThreadStatus, string> = {
   closed: '\uf42e',
 }
 
+/**
+ * The same four Octicons as outlines, for an app: its interface font has no
+ * Nerd Font icons and it will not fall back to an installed one, so it draws
+ * them as images. Taken from a Nerd Font's glyphs, on a 1000-unit em with y
+ * running up.
+ */
+const NERD_OUTLINE: Record<ThreadStatus, string> = {
+  open: 'M224 486Q259 506 300 506Q341 506 376 486Q410 465 430 430Q450 396 450 356Q450 315 430 280Q410 246 376 226Q341 206 300 206Q259 206 224 226Q190 246 170 280Q150 315 150 356Q150 396 170 430Q190 465 224 486Z',
+  waiting:
+    'M30 355Q32 355 34 356Q47 356 56 348Q65 339 66 327Q72 284 92 246Q112 208 143 180Q174 152 214 136Q255 121 300 121Q352 121 398 142Q444 163 477 200L425 252Q422 255 422 260Q422 264 426 267Q429 270 433 270Q433 270 472 270Q511 270 550 270H589Q593 270 596 267Q600 264 600 259V103Q600 99 596 96Q593 93 589 93Q585 93 582 96Q582 96 567 110Q552 125 537 140L523 154Q480 109 422 82Q365 56 300 56Q243 56 192 76Q140 97 100 132Q61 167 35 216Q9 265 2 320Q2 322 2 324Q2 336 10 345Q18 354 30 355ZM300 591Q248 591 202 570Q156 549 123 511L175 460Q178 457 178 452Q178 448 174 444Q171 441 167 441Q167 441 128 441Q89 441 50 441H11Q7 441 4 444Q0 448 0 452V608Q0 612 4 616Q7 619 11 619Q15 619 18 615Q18 615 33 600Q48 586 63 572L77 557Q120 602 178 628Q235 655 300 655Q357 655 408 635Q460 615 500 580Q539 544 565 496Q591 447 598 392Q598 390 598 388Q598 374 588 365Q579 356 566 356Q553 356 544 364Q535 372 534 384Q528 427 508 466Q488 504 457 532Q426 559 385 575Q344 591 300 591Z',
+  parked:
+    'M113 552Q113 579 132 598Q151 617 178 617H421Q448 617 468 598Q487 579 487 552V122Q487 110 479 102Q471 93 459 93Q449 93 441 100Q441 100 406 129Q371 158 335 187L300 216L159 100Q151 93 141 93Q129 93 121 102Q113 110 113 122ZM178 562Q175 562 172 559Q169 556 169 552V181L282 274Q290 281 300 281Q310 281 318 274Q318 274 346 250Q374 227 402 204L431 181V552Q431 556 428 559Q425 562 421 562Z',
+  closed:
+    'M589 511 226 148Q215 136 199 136Q183 136 173 148Q173 148 132 188Q91 229 50 269L10 310Q0 321 0 336Q0 351 11 362Q22 374 38 374Q53 374 63 363Q63 363 97 329Q131 295 166 261L199 227L536 563Q547 575 562 575Q578 575 589 564Q600 552 600 536Q600 521 589 511Z',
+}
+
+/**
+ * An image can't take a theme color, so each status has one fixed color that
+ * reads on a light and a dark background: a blue for open, grays below it.
+ */
+const NERD_ICON_COLOR: Record<ThreadStatus, string> = {
+  open: '#5b8def',
+  waiting: '#8a8a8a',
+  parked: '#8a8a8a',
+  closed: '#a8a8a8',
+}
+
+/**
+ * A status's Nerd Font icon as an SVG document, for a surface that draws one.
+ * The drawing is as tall as an app's line of text (20 pixels to the icon's
+ * 14), with the icon in the middle of it: an image sits at the top of its
+ * row, and one only as tall as the icon rode about three pixels above the
+ * text beside it.
+ */
+export const nerdIconSvg = (status: ThreadStatus): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -813 640 914">` +
+  `<path transform="scale(1,-1)" fill="${NERD_ICON_COLOR[status]}" d="${NERD_OUTLINE[status]}"/></svg>`
+
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
 
 /** A moment in the reader's own time zone, such as `Dec 1 15:04`. */

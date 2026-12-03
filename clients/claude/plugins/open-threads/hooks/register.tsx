@@ -28,6 +28,7 @@ import {
   opFor,
   typedFor,
   NERD_GLYPH,
+  nerdIconSvg,
   STATUS_GLYPH,
   withinLines,
   wrappedLines,
@@ -88,6 +89,13 @@ const GLYPH_COLUMNS = 1
 
 // In a terminal the dim attribute overrides the color beneath it, so a
 // closed row there shows its faint color undimmed; an app composes the two.
+/**
+ * The image an app draws a status icon in, in CSS pixels: the icon's width,
+ * and the height of the app's line of text, which centers the icon on it.
+ */
+const ICON_PIXELS = 14
+const ICON_LINE_PIXELS = 20
+
 const isDimmed = (thread: Thread, isGrid: boolean): boolean =>
   thread.status === 'closed' ? !isGrid : thread.status !== 'open'
 // The pane this plugin opened until 2026-12-01; closed where one is left.
@@ -739,7 +747,10 @@ export const register: Register = (on, options) => {
       return next(e)
     }
 
-    const { Box, Button, Markdown, Text } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Button, Markdown, Text } = elements
+    // Only a surface that draws images has this one; a terminal does not.
+    const Svg = 'Svg' in elements ? elements.Svg : undefined
     // A thread's text is the engine's own Markdown, drawn as a reply's is.
     // The element takes no color, only a dim, and italics were tried for a
     // third tone and read as too slight. So the text has two: a closed
@@ -833,9 +844,20 @@ export const register: Register = (on, options) => {
           <Box flexDirection="row" columnGap={gap()} alignItems="flex-start">
             {hasGlyphs && (
               <Box width={glyphCell()} flexShrink={0}>
-                <Text color={handleColor(thread)} dimColor={isDimmed(thread, isGrid)}>
-                  {glyphOf[thread.status]}
-                </Text>
+                {hasNerdFont && !isGrid && Svg ? (
+                  // An app has no Nerd Font to draw the icon from, so it
+                  // gets the icon's outline as an image.
+                  <Svg
+                    source={nerdIconSvg(thread.status)}
+                    alt={thread.status}
+                    width={ICON_PIXELS}
+                    height={ICON_LINE_PIXELS}
+                  />
+                ) : (
+                  <Text color={handleColor(thread)} dimColor={isDimmed(thread, isGrid)}>
+                    {glyphOf[thread.status]}
+                  </Text>
+                )}
               </Box>
             )}
             <Box width={handleCell()} flexShrink={0}>
