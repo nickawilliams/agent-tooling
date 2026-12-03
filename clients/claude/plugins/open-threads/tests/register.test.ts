@@ -10,7 +10,7 @@ import {
   fitted,
   card,
   commandDraft,
-  fittedRuns,
+  markdownLine,
   parseAnswer,
   segments,
   shown,
@@ -270,8 +270,14 @@ test('the band lists the open threads on every surface', async ($, on) => {
       (await band.find({ type: 'Text', text: /Open Threads/ }))?.text?.trim(),
     ).toBe('Open Threads')
     expect(await band.find({ type: 'Button', key: 'band-1' })).toBeDefined()
+    // A thread's text is drawn as Markdown on every surface.
     expect(
-      (await band.find({ type: 'Text', text: /Merge now/ }))?.text?.trim(),
+      (
+        await band.find({
+          type: 'Markdown',
+          text: /Merge now/,
+        })
+      )?.text?.trim(),
     ).toBe('Merge now or wait?')
     // Only open threads are listed until `/ot` asks for more.
     expect(await band.find({ type: 'Button', key: 'band-2' })).toBeUndefined()
@@ -677,7 +683,7 @@ for (const [style, mark, prefix] of [
       expect((await band.find({ type: 'Text', text: /^○$/ })) !== undefined).toBe(mark)
       expect((await band.find({ type: 'Text', text: /^●$/ })) !== undefined).toBe(mark)
       expect(
-        (await band.find({ type: 'Text', text: /\(parked\) Parked one/ })) !== undefined,
+        (await band.find({ type: 'Markdown', text: /\(parked\) Parked one/ })) !== undefined,
       ).toBe(prefix)
       await band.unmount()
     },
@@ -907,12 +913,6 @@ test('links in a thread are read out of its text', () => {
   ])
   expect(segments('No links here.')).toEqual([{ text: 'No links here.' }])
   expect(shown('See [EX-1](https://example.com/browse/EX-1).')).toBe('See EX-1.')
-  // Cut to a width by what shows, the link kept on what is left of it.
-  expect(fittedRuns(segments('Go [EX-1234](https://example.com/x) now'), 6)).toEqual([
-    { text: 'Go ' },
-    { text: 'EX', href: 'https://example.com/x' },
-    { text: '…' },
-  ])
 })
 
 test('inline markdown in a thread is read into how its words are set', () => {
@@ -943,4 +943,14 @@ test('inline markdown in a thread is read into how its words are set', () => {
     { text: 'new', italic: true },
   ])
   expect(shown('Run `npm test` on **main**.')).toBe('Run npm test on main.')
+})
+
+test('a thread goes to the Markdown element as one line of running text', () => {
+  expect(markdownLine('Run `npm test` on **main**.')).toBe('Run `npm test` on **main**.')
+  // An opening Markdown would read as a block is escaped.
+  expect(markdownLine('# of retries to allow?')).toBe('\\# of retries to allow?')
+  expect(markdownLine('> 5 minutes is too slow')).toBe('\\> 5 minutes is too slow')
+  expect(markdownLine('- or + for the sign?')).toBe('\\- or + for the sign?')
+  expect(markdownLine('1. Pick a database')).toBe('1\\. Pick a database')
+  expect(markdownLine('#hashtag and 1.5x are fine')).toBe('#hashtag and 1.5x are fine')
 })

@@ -35,7 +35,7 @@ Suggested order: 1 with 5, then 4, with 2 and 3 riding along.
 - [ ] **4. Cut the settings to real preferences.** Keep `default_filter`,
       `default_sort`, `title_position`, `nerd_font`, `max_lines`, and
       `press_action` reduced to `command` and `answer`. Remove
-      `status_style`, `text_overflow`, `record_view` (replaced by
+      `status_style`, `text_overflow` (done), `record_view` (replaced by
       `/ot show`), `answer_delivery` (once OT24 is decided), and the
       `cite` press mode. Give what remains a consistent naming pattern.
 

@@ -16,8 +16,7 @@ import {
   detail,
   detailsOf,
   fitted,
-  fittedRuns,
-  segments,
+  markdownLine,
   shown,
   ASK_CHIP,
   commandDraft,
@@ -46,7 +45,7 @@ import {
   registerForModel,
   sessionOf,
 } from './lib'
-import type { Op, Segment, Sort } from './lib'
+import type { Op, Sort } from './lib'
 
 const TOOL = 'mcp__open-threads__threads'
 const COMMAND = 'ot'
@@ -77,8 +76,6 @@ const FRAME_COLUMNS = 4
 const TITLE = 'Open Threads'
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
-// The color replies give inline code, so a code span reads the same here.
-const CODE_COLOR = 'suggestion'
 // The theme's main text color: white on a dark theme.
 const TITLE_COLOR = 'text'
 // Dimming has one level, so a closed row goes a step further than a
@@ -303,9 +300,6 @@ export const register: Register = (on, options) => {
   // The `status_style` setting: a mark in a column before the handle, or a
   // `(status)` prefix on the text of a thread that isn't open.
   const hasGlyphs = (options.status_style ?? options.state_style) !== 'prefix'
-  // The `text_overflow` setting: a thread too long for its row wraps onto
-  // more lines, or is cut to one with an ellipsis.
-  const wrapsText = options.text_overflow !== 'truncate'
   // The `max_lines` setting: the most lines of threads the band draws, with
   // the rest counted on its last line. 0 leaves the height to the engine.
   const maxLines = Math.max(0, Math.floor(Number(options.max_lines ?? 0)) || 0)
@@ -745,39 +739,32 @@ export const register: Register = (on, options) => {
       return next(e)
     }
 
-    const { Box, Button, Link, Text } = $.ui.resolve(e)
-    // A thread's text as its runs are set: bold, italic, struck through,
-    // a code span in the color replies give one, a link pressable. Text
-    // with nothing set stays one string. A row that isn't open is dimmed
-    // as a whole, so its code spans keep the row's own color.
-    const drawn = (runs: readonly Segment[], isOpen: boolean) =>
-      runs.every(run => Object.keys(run).length === 1)
-        ? runs.map(run => run.text).join('')
-        : runs.map(run => {
-            const isSet =
-              run.bold === true ||
-              run.italic === true ||
-              run.strike === true ||
-              run.code === true
-            const words = isSet ? (
-              <Text
-                bold={run.bold}
-                italic={run.italic}
-                strikethrough={run.strike}
-                color={run.code === true && isOpen ? CODE_COLOR : undefined}
-              >
-                {run.text}
-              </Text>
-            ) : (
-              run.text
-            )
-
-            return run.href === undefined ? (
-              words
-            ) : (
-              <Link href={run.href}>{words}</Link>
-            )
-          })
+    const { Box, Button, Markdown, Text } = $.ui.resolve(e)
+    // A thread's text is the engine's own Markdown, drawn as a reply's is.
+    // The element takes no color, only a dim, and italics were tried for a
+    // third tone and read as too slight. So the text has two: a closed
+    // thread's is dimmed, every other's is plain, and the mark and handle
+    // beside it still tell waiting and parked from open.
+    // An app sets type of its own, in which no two handles are sure to be
+    // one width, so there the mark's cell and the handle's are given fixed
+    // widths. A width counts in units about as wide as a digit (seen in the
+    // desktop app: a box of 12 is about 100 pixels, a bold `OT13` about
+    // 34). The handle is a button, which an app pads by about ten pixels a
+    // side and cuts to "O.." when its cell is too narrow, as one more than
+    // the handle's characters was. Three more holds the handle and its
+    // padding, and two hold any mark. That padding already sets the
+    // handle off from the mark before it and the text after, so an app's
+    // row has no gap between its cells besides.
+    const gap = (): number => (isGrid ? COLUMN_GAP : 0)
+    const handleCell = (): number | undefined =>
+      isGrid ? undefined : gutter + 3
+    const glyphCell = (): number | undefined => (isGrid ? undefined : 2)
+    const inMarkdown = (thread: Thread) => (
+      <Markdown
+        text={markdownLine(label(thread))}
+        dimColor={thread.status === 'closed'}
+      />
+    )
 
     // One row per listed thread, up to the `max_lines` budget when one is
     // set. Without one, a band taller than its slot is the engine's to
@@ -799,7 +786,7 @@ export const register: Register = (on, options) => {
     const rows = withinLines(
       sorted,
       thread =>
-        isGrid && wrapsText ? wrappedLines(shown(prefixed(thread)), room) : 1,
+        isGrid ? wrappedLines(shown(prefixed(thread)), room) : 1,
       maxLines,
     )
     // Under the rows, one line counts the threads not on show, by status:
@@ -832,111 +819,59 @@ export const register: Register = (on, options) => {
         <Text dimColor>{nothing}</Text>
         {unseen !== '' && <Text dimColor>{unseen}</Text>}
       </Box>
-    ) : isGrid && wrapsText ? (
-      // Wrapped text makes rows of different heights, so the stacked columns
-      // would drift apart. Each thread is a row of its own here instead, and
-      // the columns line up because the terminal's cells are a fixed width:
-      // the mark is one cell and every handle is padded to the widest.
+    ) : (
+      // Each thread is a row of its own, since wrapped text makes rows of
+      // different heights, so the columns have to be made to line up. In
+      // the terminal, whose cells are one width, every handle is padded to
+      // the widest with spaces. In an app the mark and handle sit in cells
+      // of a fixed width; padding and a hidden copy of the widest handle
+      // were both tried there and neither held. The mark and handle are
+      // kept to the top of the row: an app centers them beside wrapped
+      // text otherwise.
       <Box flexDirection="column">
         {rows.map(thread => (
-          <Box flexDirection="row" columnGap={COLUMN_GAP}>
+          <Box flexDirection="row" columnGap={gap()} alignItems="flex-start">
             {hasGlyphs && (
-              <Box flexShrink={0}>
-                <Text color={handleColor(thread)} dimColor={isDimmed(thread, true)}>
+              <Box width={glyphCell()} flexShrink={0}>
+                <Text color={handleColor(thread)} dimColor={isDimmed(thread, isGrid)}>
                   {glyphOf[thread.status]}
                 </Text>
               </Box>
             )}
-            <Box flexShrink={0}>
+            <Box width={handleCell()} flexShrink={0}>
               <Button
                 key={`band-${thread.n}`}
                 plain
-                dimColor={isDimmed(thread, true)}
+                dimColor={isDimmed(thread, isGrid)}
                 onPress={() => press($, thread.n, pressAction)}
               >
                 <Text
                   bold
                   color={handleColor(thread)}
-                  dimColor={isDimmed(thread, true)}
+                  dimColor={isDimmed(thread, isGrid)}
                 >
-                  {handle(thread.n).padEnd(gutter)}
+                  {isGrid ? handle(thread.n).padEnd(gutter) : handle(thread.n)}
                 </Text>
               </Button>
             </Box>
-            <Box width={room} flexShrink={1}>
-              <Text
-                color={thread.status === 'closed' ? CLOSED_COLOR : undefined}
-                dimColor={isDimmed(thread, true)}
-                wrap="wrap"
-              >
-                {drawn(segments(label(thread)), thread.status === 'open')}
-              </Text>
+            <Box width={isGrid ? room : undefined} flexGrow={1} flexShrink={1}>
+              {inMarkdown(thread)}
             </Box>
           </Box>
         ))}
         {unseen !== '' && (
-          <Box flexDirection="row" columnGap={COLUMN_GAP}>
-            {hasGlyphs && <Text>{' '.repeat(GLYPH_COLUMNS)}</Text>}
-            <Text>{' '.repeat(gutter)}</Text>
-            <Text dimColor>{fitted(unseen, room)}</Text>
+          <Box flexDirection="row" columnGap={gap()} alignItems="flex-start">
+            {hasGlyphs && (
+              <Box width={glyphCell()} flexShrink={0}>
+                <Text>{' '.repeat(GLYPH_COLUMNS)}</Text>
+              </Box>
+            )}
+            <Box width={handleCell()} flexShrink={0}>
+              <Text>{' '.repeat(gutter)}</Text>
+            </Box>
+            <Text dimColor>{isGrid ? fitted(unseen, room) : unseen}</Text>
           </Box>
         )}
-      </Box>
-    ) : (
-      <Box flexDirection="row" columnGap={COLUMN_GAP}>
-        {hasGlyphs && (
-          <Box flexDirection="column" flexShrink={0}>
-            {rows.map(thread => (
-              <Text
-                color={handleColor(thread)}
-                dimColor={isDimmed(thread, isGrid)}
-              >
-                {glyphOf[thread.status]}
-              </Text>
-            ))}
-            {unseen !== '' && <Text> </Text>}
-          </Box>
-        )}
-        <Box flexDirection="column" flexShrink={0}>
-          {rows.map(thread => (
-            <Button
-              key={`band-${thread.n}`}
-              plain
-              dimColor={isDimmed(thread, isGrid)}
-              onPress={() => press($, thread.n, pressAction)}
-            >
-              <Text
-                bold
-                color={handleColor(thread)}
-                dimColor={isDimmed(thread, isGrid)}
-              >
-                {isGrid ? handle(thread.n).padEnd(gutter) : handle(thread.n)}
-              </Text>
-            </Button>
-          ))}
-          {unseen !== '' && <Text> </Text>}
-        </Box>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-          {rows.map(thread => (
-            <Text
-              color={thread.status === 'closed' ? CLOSED_COLOR : undefined}
-              dimColor={isDimmed(thread, isGrid)}
-              wrap={isGrid ? undefined : 'truncate-end'}
-            >
-              {drawn(
-                isGrid
-                  ? fittedRuns(segments(label(thread)), room)
-                  : segments(label(thread)),
-                thread.status === 'open',
-              )}
-            </Text>
-          ))}
-          {unseen !== '' && (
-            <Text dimColor wrap={isGrid ? undefined : 'truncate-end'}>
-              {isGrid ? fitted(unseen, room) : unseen}
-            </Text>
-          )}
-        </Box>
       </Box>
     )
 

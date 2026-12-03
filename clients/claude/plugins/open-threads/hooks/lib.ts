@@ -740,32 +740,23 @@ const runsOf = (text: string, style: Style): Segment[] => {
  */
 export const segments = (text: string): Segment[] => runsOf(text, {})
 
+/**
+ * A thread's line as the engine's Markdown element should be given it. A
+ * thread is one line of running text, so an opening that Markdown would
+ * read as a heading, a quote, or a list item is escaped to stay the text it
+ * is.
+ */
+export const markdownLine = (text: string): string =>
+  text
+    .trim()
+    .replace(/^(#{1,6}(?=\s|$)|>|[-+*](?=\s))/, '\\$1')
+    .replace(/^(\d+)([.)])(?=\s)/, '$1\\$2')
+
 /** A thread's text as the band shows it, its Markdown marks left out. */
 export const shown = (text: string): string =>
   segments(text)
     .map(run => run.text)
     .join('')
-
-/** Runs cut to a width, the end marked when anything was left out. */
-export const fittedRuns = (runs: readonly Segment[], columns: number): Segment[] => {
-  const length = runs.reduce((total, run) => total + run.text.length, 0)
-
-  if (length <= columns) return [...runs]
-
-  const cut: Segment[] = []
-  let room = Math.max(1, columns - 1)
-
-  for (const run of runs) {
-    if (room <= 0) break
-
-    const text = run.text.slice(0, room)
-
-    cut.push({ ...run, text })
-    room -= text.length
-  }
-
-  return [...cut, { text: '…' }]
-}
 
 /** A text cut to a width, its end marked when anything was left out. */
 export const fitted = (text: string, columns: number): string =>

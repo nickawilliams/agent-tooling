@@ -136,7 +136,7 @@ doesn't mention, the plugin adds one line saying so.
 A band above the prompt is the one view of the register: in the
 terminal a bordered box with the title set into its top edge, then one
 row per thread (a mark for its status, then the handle in bold, then its
-text, its inline Markdown rendered and its links pressable), open threads only by default, and a last line counting the statuses
+text, drawn as Markdown and wrapped onto as many lines as it needs), open threads only by default, and a last line counting the statuses
 not listed.
 
 The first word after `/ot` decides what it does. Bare, it turns the band
@@ -162,8 +162,8 @@ instead, and make `/ot OT7` print the thread's full record.
 
 Settings (`/config`) cover the default filter and sort, where the title
 sits or whether it shows, whether a status is a mark or a `(parked)`
-prefix, whether the marks are Nerd Font icons, whether long text wraps
-or is cut, a cap on the band's lines, what `/ot OT7` does, and what a
+prefix, whether the marks are Nerd Font icons, a cap on the band's
+lines, what `/ot OT7` does, and what a
 press does. The plugin replaced the "Open Threads" section of the global
 instructions on 2026-12-01. A session that was already running picks it
 up on `/reload-plugins`. Check the plugin with `claude plugin validate`

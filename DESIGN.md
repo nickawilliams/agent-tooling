@@ -1416,3 +1416,29 @@ set words only at a word's edge, a little stricter than CommonMark, so
 `snake_case` and `2*3*4` are left alone. The engine's `Markdown` element
 was again passed over: it is a block that wraps and colors itself, and
 the app's rows have to stay one line tall.
+
+**The engine's Markdown after all** (2026-12-02). The two notes above
+passed over the engine's `Markdown` element; each objection was then
+tried in a band and most fell away. It wraps cleanly in a box of fixed
+width, has a dim of its own, and draws a bad link as text by itself. It
+takes no color, so the faint gray of a closed row's text went: italics
+were tried for a third tone and read as too slight, strikethrough and
+HTML tags are not rendered, and the text now has two tones, a closed
+thread's dimmed and every other's plain, with the mark and handle still
+telling waiting and parked from open. An opening that would read as a
+heading, quote, or list item is escaped. Clipping to one line leaves no
+ellipsis, so the `text_overflow` setting was dropped and text always
+wraps. The plugin's own reading of inline marks is kept only to measure
+a line for `max_lines`.
+
+That let the apps share the terminal's rows, and the desktop app took
+four tries, each seen in a screenshot. It centers a row's cells beside
+wrapped text unless they are held to the top. Its type is proportional,
+digits included (`OT10` and `OT11` differ), so padding can't line the
+text up: trailing figure spaces and a hidden zero-height copy of the
+widest handle both failed, the second because a box of no height gives
+no width there. A box `width` does hold, in units about a digit wide
+(12 is about 100 pixels). The handle is a button, which the app pads by
+about ten pixels a side and cuts to "O.." when squeezed, so its cell is
+the longest handle's characters plus three, the mark's is two, and the
+row has no gap besides.
