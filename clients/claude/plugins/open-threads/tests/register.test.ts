@@ -10,6 +10,7 @@ import {
   fitted,
   card,
   commandDraft,
+  parseVerb,
   askOf,
   movesFor,
   answered,
@@ -393,6 +394,7 @@ test(
   on('tool.register', () => ({ value: { tool: TOOL } }))
   on('command.register', () => ({ value: { command: 'ot' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', () => ({ value: undefined }))
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
@@ -420,10 +422,29 @@ test(
   // The sort flag is accepted beside a filter and prints nothing either.
   expect((await run('all --sort=id')).text).toBeUndefined()
 
-  // Bare, it goes back to the open threads alone.
-  expect((await run('')).text).toBeUndefined()
+  // `reset` goes back to the open threads alone.
+  expect((await run('reset')).text).toBeUndefined()
   expect(await drawn('band-1')).toBe(true)
   expect(await drawn('band-2')).toBe(false)
+
+  // Bare, it turns the band off, and on again; a view asked for shows it.
+  expect((await run('')).text).toBeUndefined()
+  expect(await drawn('band-1')).toBe(false)
+  expect((await run('')).text).toBeUndefined()
+  expect(await drawn('band-1')).toBe(true)
+  await run('')
+  expect((await run('open')).text).toBeUndefined()
+  expect(await drawn('band-1')).toBe(true)
+
+  // A verb acts on threads by handle, and says what it did.
+  expect((await run('park 1 after the launch')).text).toBe(
+    'Parked OT1: after the launch',
+  )
+  expect((await run('park 1')).text).toBe('OT1 is already parked.')
+  expect((await run('reopen OT1, 9')).text).toBe(
+    'Reopened OT1.\nOT9: no such thread.',
+  )
+  expect((await run('close')).text).toContain('/ot close needs a thread')
 
   // One thread is always printed: nothing else shows its context and history.
   expect((await run('OT1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
@@ -434,7 +455,7 @@ test(
   expect(several).toContain('**`● OT1`** · *open*\n> Still open.')
   expect(several).toContain('**`✓ OT2`** · *closed:* done\n> Done.')
   expect(several).toContain('OT9: no such thread.')
-  expect((await run('bogus')).text).toContain('Not "bogus"')
+  expect((await run('bogus')).text).toContain('/ot doesn\'t know "bogus"')
 
   // With nothing drawing a band, the list goes to the transcript instead.
   surfaces = []
@@ -446,6 +467,7 @@ test('the filter words name statuses, in the register\'s order', () => {
   expect(parseFilter('')).toEqual(['open'])
   expect(parseFilter('parked, open')).toEqual(['open', 'parked'])
   expect(parseFilter('all')).toEqual(['open', 'waiting', 'parked', 'closed'])
+  expect(parseFilter('active')).toEqual(['open', 'waiting', 'parked'])
   expect(parseFilter('some')).toEqual(['open', 'waiting', 'parked'])
   expect(parseFilter('everything')).toBeUndefined()
 })
@@ -513,7 +535,7 @@ test('rows are grouped by status, or put in handle order', () => {
 })
 
 test(
-  'the configured defaults are what a bare /ot goes back to',
+  'the configured defaults are what /ot reset goes back to',
   { options: { default_filter: 'some', default_sort: 'id', title_position: 'hidden' } },
   async ($, on) => {
     const stored = applyOps(
@@ -567,7 +589,7 @@ test(
 
     await $.command.run({
       command: 'ot',
-      args: '',
+      args: 'reset',
       origin: { kind: 'composer' },
       presentation: { isFullscreen: true, columns: 200 },
     })
@@ -793,6 +815,35 @@ test('command mode builds an /ot command from the handles pressed', () => {
   expect(commandDraft('/ot all', 7)).toBeUndefined()
   expect(commandDraft('half a thought', 7)).toBeUndefined()
   expect(commandDraft('/other 7', 7)).toBeUndefined()
+})
+
+test('a leading verb takes handles, then a reason', () => {
+  expect(parseVerb('close 9 fixed in abc')).toEqual({
+    verb: 'close',
+    handles: [9],
+    reason: 'fixed in abc',
+  })
+  expect(parseVerb('park OT9, 13 and 15')).toEqual({
+    verb: 'park',
+    handles: [9, 13, 15],
+  })
+  expect(parseVerb('close 9,13: no longer needed')).toEqual({
+    verb: 'close',
+    handles: [9, 13],
+    reason: 'no longer needed',
+  })
+  // A colon keeps a reason that starts with a number out of the handles.
+  expect(parseVerb('close 9: 3 tries were enough')).toEqual({
+    verb: 'close',
+    handles: [9],
+    reason: '3 tries were enough',
+  })
+  expect(parseVerb('Reopen 7')).toEqual({ verb: 'reopen', handles: [7] })
+  expect(parseVerb('show')).toEqual({ verb: 'show', handles: [] })
+  // A status word is a view, not a verb.
+  expect(parseVerb('closed')).toBeUndefined()
+  expect(parseVerb('parked')).toBeUndefined()
+  expect(parseVerb('7')).toBeUndefined()
 })
 
 test('a register stored with the old field name reads the same', () => {

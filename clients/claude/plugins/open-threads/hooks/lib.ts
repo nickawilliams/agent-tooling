@@ -561,7 +561,7 @@ export const notice = (registry: Registry, handles: readonly number[]): string =
     .join(' · ')
 
 /**
- * The statuses `/ot`'s arguments name: any of the four, `all`, or `some`
+ * The statuses `/ot`'s arguments name: any of the four, `all`, or `active`
  * (all but the closed). No argument
  * is `fallback`, the configured default; a word that names no status is no
  * filter.
@@ -581,7 +581,8 @@ export const parseFilter = (
   }
 
   // Everything not yet closed.
-  if (words.includes('some')) {
+  // `some` is the older name for `active`.
+  if (words.includes('active') || words.includes('some')) {
     return STATUSES.filter(status => status !== 'closed')
   }
 
@@ -767,6 +768,96 @@ export const citation = (before: string, n: number): string => {
   }
 
   return citedHandles(group).includes(n) ? '' : `, ${handle(n)}`
+}
+
+/** What `/ot` can be told to do to threads by name. */
+export type Verb = 'close' | 'park' | 'reopen' | 'show'
+
+/**
+ * `/ot`'s arguments when they lead with a verb: `close 9 done in abc`,
+ * `park OT9, OT13`, `reopen 9`, `show 9 and 12`. The handles come first,
+ * and whatever follows them is the reason. No verb leading: undefined.
+ */
+export const parseVerb = (
+  args: string,
+): { verb: Verb; handles: number[]; reason?: string } | undefined => {
+  const match = /^(close|park|reopen|show)(?:\s+([\s\S]*))?$/i.exec(args.trim())
+
+  if (match === null) return undefined
+
+  const words = (match[2] ?? '').split(/\s+/).filter(word => word !== '')
+  const handles: number[] = []
+  let at = 0
+
+  for (; at < words.length; at += 1) {
+    const word = words[at]!
+
+    if (word.toLowerCase() === 'and' && handles.length > 0) continue
+
+    const parts = word.replace(/:$/, '').split(',').filter(part => part !== '')
+    const numbers = parts.map(part =>
+      /^(OT)?\d+$/i.test(part) ? asNumber(part) : undefined,
+    )
+
+    if (parts.length === 0 || numbers.some(n => n === undefined)) break
+
+    handles.push(...(numbers as number[]))
+
+    // A colon ends the handles: `close 9: fixed`.
+    if (word.endsWith(':')) {
+      at += 1
+      break
+    }
+  }
+
+  const reason = words.slice(at).join(' ').replace(/^[-–—:]\s*/, '').trim()
+
+  return {
+    verb: match[1]!.toLowerCase() as Verb,
+    handles: [...new Set(handles)],
+    ...(reason === '' ? {} : { reason }),
+  }
+}
+
+/**
+ * What a verb does to the register, and the line that says so: one op per
+ * thread it changes, and a line for each thread it changed, found already
+ * there, or didn't find.
+ */
+export const verbOps = (
+  registry: Registry,
+  verb: Exclude<Verb, 'show'>,
+  handles: readonly number[],
+  reason: string | undefined,
+): { ops: Op[]; lines: string[] } => {
+  const target = MOVE_STATUS[verb]
+  const done = { close: 'Closed', park: 'Parked', reopen: 'Reopened' }[verb]
+  const ops: Op[] = []
+  const lines: string[] = []
+
+  for (const n of handles) {
+    const thread = registry.threads.find(one => one.n === n)
+
+    if (thread === undefined) {
+      lines.push(`${handle(n)}: no such thread.`)
+    } else if (thread.status === target) {
+      lines.push(`${handle(n)} is already ${target}.`)
+    } else if (verb === 'reopen') {
+      ops.push({ action: 'reopen', handle: n })
+      lines.push(`${done} ${handle(n)}.`)
+    } else {
+      ops.push({
+        action: verb,
+        handle: n,
+        reason: reason ?? `${done} by the user with /ot ${verb}.`,
+      })
+      lines.push(
+        reason === undefined ? `${done} ${handle(n)}.` : `${done} ${handle(n)}: ${reason}`,
+      )
+    }
+  }
+
+  return { ops, lines }
 }
 
 /**

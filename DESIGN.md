@@ -1357,6 +1357,17 @@ draws a notice on one. Seen working in both accounts. `CLAUDE_CONFIG_DIR`
 does redirect the user `CLAUDE.md` (tested with a marker file on
 2.1.331); `/memory` labels it `~/.claude/CLAUDE.md` regardless.
 
+**Command grammar** (2026-12-02). `/ot` had grown three jobs told apart
+by the shape of its arguments, with thread actions reachable only
+through the dialog. Now the first word decides: bare toggles the band
+(it used to reset the view, a side effect on what read as "show me");
+a state word is a view; `reset` restores the defaults; `close`, `park`,
+`reopen`, and `show` act on handles, with whatever follows the handles
+as the reason; `debug` replaces `status`. The verbs are imperative and
+the filters are states, so `close` and `closed` no longer collide.
+`some` became `active`, the old word still read. The rest of the review
+is in the plugin's `TODO.md`.
+
 **One word: status** (2026-12-02). The code, the tool's field, and most
 settings said "state" while the sort and everyday speech said "status".
 Everything now says status: `ThreadStatus`, the thread's `status` field,

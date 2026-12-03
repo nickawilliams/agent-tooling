@@ -7,6 +7,8 @@ import {
   answerLine,
   applyOps,
   notice,
+  parseVerb,
+  verbOps,
   byStatus,
   citation,
   citedHandles,
@@ -336,6 +338,12 @@ export const register: Register = (on, options) => {
     { plugin: 'open-threads', key: 'sort' } as const,
     defaultSort,
   )
+  // The band turned off by the person with a bare `/ot`: nothing is drawn
+  // until they turn it back on or ask for a view.
+  const bandHidden = atom(
+    { plugin: 'open-threads', key: 'hidden' } as const,
+    false,
+  )
 
   // The handles the register changed during the main turn now running, for
   // the end-of-turn check. A reload mid-turn loses them, and the check with
@@ -356,9 +364,9 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Choose which threads the band lists, or print threads by handle',
+        'Show or hide the Open Threads band, filter it, or act on threads by handle',
       argumentHint:
-        '[OT<n>... | open | waiting | parked | closed | some | all] [--sort=id]',
+        '[<n>… | close|park|reopen|show <n>… [reason] | open|waiting|parked|closed|active|all | reset] [--sort=id]',
     })
     await load($)
     await sweep($)
@@ -452,9 +460,66 @@ export const register: Register = (on, options) => {
     const registry = await load($)
     const now = await $.clock.now()
     const args = e.args.trim()
-    // `/ot status` says where the session draws, for when a band is missing:
+    // The first word decides the job: nothing flips the band on or off, a
+    // verb acts on threads by handle, a handle asks about a thread, and
+    // anything else is a view of the band.
+    const word = args.toLowerCase()
+
+    // Bare, it turns the band off or back on. Off, nothing is drawn; the
+    // line a turn's changes get still prints, so a new thread isn't missed.
+    if (word === '') {
+      const isHidden = !(await read($, bandHidden))
+
+      await update($, bandHidden, () => isHidden)
+
+      // Nothing draws a band here, so the list is what there is to show.
+      if ((await $.session.surfaces()).length === 0) {
+        return {
+          text: listing(registry, now, await read($, shownStatuses)),
+          isTextDisplayOnly: true,
+        }
+      }
+
+      $.ui.toast(
+        isHidden
+          ? 'Open Threads hidden. /ot shows it again.'
+          : 'Open Threads shown.',
+      )
+
+      return {}
+    }
+
+    // `/ot reset` goes back to the configured view, and shows the band.
+    if (word === 'reset') {
+      await update($, shownStatuses, () => defaultFilter)
+      await update($, rowSort, () => defaultSort)
+      await update($, bandHidden, () => false)
+
+      return {}
+    }
+
+    const asked = parseVerb(args)
+
+    if (asked !== undefined && asked.handles.length === 0) {
+      return {
+        text: `/ot ${asked.verb} needs a thread, such as /ot ${asked.verb} 7${asked.verb === 'close' || asked.verb === 'park' ? ' and an optional reason after it' : ''}.`,
+        isTextDisplayOnly: true,
+      }
+    }
+
+    if (asked !== undefined && asked.verb !== 'show') {
+      const { ops, lines } = verbOps(registry, asked.verb, asked.handles, asked.reason)
+
+      if (ops.length > 0) {
+        await save($, applyOps(registry, ops, now).registry)
+      }
+
+      return { text: lines.join('\n'), isTextDisplayOnly: true }
+    }
+
+    // `/ot debug` says where the session draws, for when a band is missing:
     // a remote app shows mod UI only once it has attached as a surface.
-    if (args.toLowerCase() === 'status') {
+    if (word === 'debug') {
       const surfaces = await $.session.surfaces()
       const filter = await read($, shownStatuses)
 
@@ -463,6 +528,7 @@ export const register: Register = (on, options) => {
           `Surfaces attached: ${surfaces.length > 0 ? surfaces.join(', ') : 'none'}`,
           `Band last drawn on: ${drawnOn.size > 0 ? [...drawnOn].join(', ') : 'nothing yet'}`,
           `Band collapsed: ${isBandCollapsed ? 'yes' : 'no'}`,
+          `Band hidden: ${(await read($, bandHidden)) ? 'yes' : 'no'}`,
           `Listing: ${filter.join(', ')}, sorted by ${await read($, rowSort)}`,
           `Threads: ${registry.threads.length} (${liveCount(registry)} not closed), next ${handle(registry.next)}`,
           `Session: ${registry.sessionId}`,
@@ -471,7 +537,9 @@ export const register: Register = (on, options) => {
       }
     }
 
-    const handles = parseHandles(args)
+    // `/ot show 7` prints the record; a handle alone asks about the thread.
+    const handles = asked === undefined ? parseHandles(args) : asked.handles
+    const isShow = asked !== undefined
 
     if (handles !== undefined) {
       // The dialog needs someone to ask, and a thread to ask about. Handles
@@ -481,7 +549,7 @@ export const register: Register = (on, options) => {
       )
       const attached = await $.session.surfaces()
 
-      if (asksAbout && known.length > 0 && attached.length > 0) {
+      if (!isShow && asksAbout && known.length > 0 && attached.length > 0) {
         const unknown = handles.filter(n => !known.includes(n))
         // One dialog per thread, in turn. The plugin owns the store, so a
         // chosen move changes the register with no model turn; the model
@@ -576,19 +644,36 @@ export const register: Register = (on, options) => {
       }
     }
 
-    const { rest, sort } = parseSort(args, defaultSort)
+    // A view: which statuses the band lists, and in what order. A sort given
+    // alone keeps the statuses as they are. Asking for a view shows the band.
+    const { rest, sort } = parseSort(args, await read($, rowSort))
     const filter =
-      sort === undefined ? undefined : parseFilter(rest, defaultFilter)
+      sort === undefined
+        ? undefined
+        : rest === ''
+          ? await read($, shownStatuses)
+          : parseFilter(rest, defaultFilter)
 
     if (filter === undefined || sort === undefined) {
       return {
-        text: `/ot takes thread handles such as OT7, or any of: open, waiting, parked, closed, some, all, with --sort=id or --sort=status. Not "${args}".`,
+        text: [
+          `/ot doesn't know "${args}". It takes:`,
+          '  /ot                          show or hide the band',
+          '  /ot open|waiting|parked|closed|active|all [--sort=id|status]',
+          '  /ot reset                    back to your default view',
+          '  /ot 7, 9                     ask about threads',
+          '  /ot close|park 7 [reason]    close or park threads',
+          '  /ot reopen 7                 reopen threads',
+          '  /ot show 7                   print a thread with its history',
+          '  /ot debug                    where the band draws',
+        ].join('\n'),
         isTextDisplayOnly: true,
       }
     }
 
     await update($, shownStatuses, () => filter)
     await update($, rowSort, () => sort)
+    await update($, bandHidden, () => false)
 
     // The band shows the list, so the transcript repeats it only where the
     // band can't: collapsed by the person, or on a host that draws nothing.
@@ -612,6 +697,7 @@ export const register: Register = (on, options) => {
     if (
       registry === null ||
       e.props.hasSurvey ||
+      (await read($, bandHidden)) ||
       (listed.length === 0 && liveCount(registry) === 0)
     ) {
       return next(e)

@@ -137,11 +137,17 @@ A band above the prompt is the one view of the register: in the
 terminal a bordered box with the title set into its top edge, then one
 row per thread (a mark for its status, then the handle in bold, then its
 text), open threads only by default, and a last line counting the statuses
-not listed. `/ot` chooses what the band lists: any of `open`,
-`waiting`, `parked`, `closed`, `some` (all but closed), or `all`, with
-`--sort=id` or `--sort=status` for the order; bare `/ot` goes back to
-the defaults. The list is printed in the transcript only where no band
-shows it.
+not listed.
+
+The first word after `/ot` decides what it does. Bare, it turns the band
+off or back on. A status (`open`, `waiting`, `parked`, `closed`, `active`
+for all but closed, or `all`) sets what the band lists, with `--sort=id`
+or `--sort=status` for the order, and `/ot reset` goes back to the
+defaults. A verb acts on threads by handle: `/ot close 7 [reason]`,
+`/ot park 7, 9 [reason]`, `/ot reopen 7`, and `/ot show 7`, which prints
+a thread with its context and history. `/ot debug` says where the band
+draws. The list is printed in the transcript only where no band shows
+it.
 
 `/ot OT7` asks about a thread in Claude Code's own question dialog,
 showing its text and context: leave it, close, park, or reopen it, or

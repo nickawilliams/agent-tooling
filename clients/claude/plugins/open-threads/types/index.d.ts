@@ -39,6 +39,8 @@ declare module 'claude-code' {
       filter: readonly ThreadStatus[]
       /** How the band orders its rows; `/ot --sort=` sets it. */
       sort: 'status' | 'id'
+      /** Whether the person turned the band off; bare `/ot` flips it. */
+      hidden: boolean
     }
   }
 }
