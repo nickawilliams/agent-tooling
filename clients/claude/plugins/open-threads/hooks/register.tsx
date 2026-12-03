@@ -77,6 +77,8 @@ const FRAME_COLUMNS = 4
 const TITLE = 'Open Threads'
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
+// The color replies give inline code, so a code span reads the same here.
+const CODE_COLOR = 'suggestion'
 // The theme's main text color: white on a dark theme.
 const TITLE_COLOR = 'text'
 // Dimming has one level, so a closed row goes a step further than a
@@ -744,18 +746,38 @@ export const register: Register = (on, options) => {
     }
 
     const { Box, Button, Link, Text } = $.ui.resolve(e)
-    // A thread's text with its links made pressable. Text with no link in
-    // it stays one string.
-    const drawn = (runs: readonly Segment[]) =>
-      runs.some(run => run.href !== undefined)
-        ? runs.map(run =>
-            run.href === undefined ? (
-              run.text
+    // A thread's text as its runs are set: bold, italic, struck through,
+    // a code span in the color replies give one, a link pressable. Text
+    // with nothing set stays one string. A row that isn't open is dimmed
+    // as a whole, so its code spans keep the row's own color.
+    const drawn = (runs: readonly Segment[], isOpen: boolean) =>
+      runs.every(run => Object.keys(run).length === 1)
+        ? runs.map(run => run.text).join('')
+        : runs.map(run => {
+            const isSet =
+              run.bold === true ||
+              run.italic === true ||
+              run.strike === true ||
+              run.code === true
+            const words = isSet ? (
+              <Text
+                bold={run.bold}
+                italic={run.italic}
+                strikethrough={run.strike}
+                color={run.code === true && isOpen ? CODE_COLOR : undefined}
+              >
+                {run.text}
+              </Text>
             ) : (
-              <Link href={run.href}>{run.text}</Link>
-            ),
-          )
-        : runs.map(run => run.text).join('')
+              run.text
+            )
+
+            return run.href === undefined ? (
+              words
+            ) : (
+              <Link href={run.href}>{words}</Link>
+            )
+          })
 
     // One row per listed thread, up to the `max_lines` budget when one is
     // set. Without one, a band taller than its slot is the engine's to
@@ -847,7 +869,7 @@ export const register: Register = (on, options) => {
                 dimColor={isDimmed(thread, true)}
                 wrap="wrap"
               >
-                {drawn(segments(label(thread)))}
+                {drawn(segments(label(thread)), thread.status === 'open')}
               </Text>
             </Box>
           </Box>
@@ -905,6 +927,7 @@ export const register: Register = (on, options) => {
                 isGrid
                   ? fittedRuns(segments(label(thread)), room)
                   : segments(label(thread)),
+                thread.status === 'open',
               )}
             </Text>
           ))}

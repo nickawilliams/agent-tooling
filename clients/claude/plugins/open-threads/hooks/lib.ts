@@ -628,8 +628,18 @@ export const normalized = (registry: Registry): Registry => ({
 export const handleWidth = (threads: readonly Thread[]): number =>
   threads.reduce((most, thread) => Math.max(most, handle(thread.n).length), 0)
 
-/** A run of a thread's text as the band draws it: plain, or a link. */
-export type Segment = { text: string; href?: string }
+/**
+ * A run of a thread's text as the band draws it: its words, and how they
+ * are set. A run with an `href` is a link.
+ */
+export type Segment = {
+  text: string
+  href?: string
+  bold?: true
+  italic?: true
+  strike?: true
+  code?: true
+}
 
 /**
  * A URL as a `Link` will take it, or nothing. The engine refuses the whole
@@ -656,46 +666,81 @@ const linkable = (raw: string): string | undefined => {
   }
 }
 
-/**
- * A thread's text as runs of plain text and links: a Markdown link
- * `[label](url)` becomes its label, and a bare URL links to itself. The
- * band draws text, not Markdown, so this is all of Markdown it reads.
- */
-export const segments = (text: string): Segment[] => {
-  const pattern =
-    /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>()\]]+/g
+type Style = Omit<Segment, 'text'>
+
+// The inline Markdown a thread's one line can hold, leftmost match first:
+// a code span, a link, a bare address, bold, struck-through, italic. An
+// underscore or a lone star sets words only at a word's edge, so
+// `snake_case_name` and `2*3*4` are left alone.
+const INLINE = new RegExp(
+  [
+    '`([^`\\n]+)`',
+    '\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)',
+    '(https?:\\/\\/[^\\s<>()\\]]+)',
+    '\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*',
+    '(?<![A-Za-z0-9_])__(?=\\S)(.+?)(?<=\\S)__(?![A-Za-z0-9_])',
+    '~~(?=\\S)(.+?)(?<=\\S)~~',
+    '(?<![A-Za-z0-9*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![A-Za-z0-9*])',
+    '(?<![A-Za-z0-9_])_(?=\\S)([^_\\n]+?)(?<=\\S)_(?![A-Za-z0-9_])',
+  ].join('|'),
+  'g',
+)
+
+const runsOf = (text: string, style: Style): Segment[] => {
   const runs: Segment[] = []
+  const plain = (words: string): void => {
+    if (words !== '') runs.push({ text: words, ...style })
+  }
   let at = 0
 
-  for (const match of text.matchAll(pattern)) {
+  for (const match of text.matchAll(INLINE)) {
     const start = match.index ?? 0
+    const [whole, code, label, target, bare, starred, underlined, struck, slanted, leaned] =
+      match
 
-    if (start > at) runs.push({ text: text.slice(at, start) })
+    plain(text.slice(at, start))
 
-    if (match[1] !== undefined) {
-      const href = linkable(match[2]!)
+    if (code !== undefined) {
+      runs.push({ text: code, ...style, code: true })
+    } else if (label !== undefined) {
+      const href = linkable(target!)
 
-      runs.push(href === undefined ? { text: match[0] } : { text: match[1], href })
-    } else {
+      // A link the engine wouldn't take stays as it was written.
+      if (href === undefined) plain(whole)
+      else runs.push(...runsOf(label, { ...style, href }))
+    } else if (bare !== undefined) {
       // Punctuation closing the sentence is not part of the address.
-      const url = match[0].replace(/[.,;:!?'"]+$/, '')
+      const url = bare.replace(/[.,;:!?'"]+$/, '')
       const href = linkable(url)
 
-      runs.push(href === undefined ? { text: url } : { text: url, href })
-      if (url.length < match[0].length) {
-        runs.push({ text: match[0].slice(url.length) })
-      }
+      if (href === undefined) plain(url)
+      else runs.push({ text: url, ...style, href })
+      plain(bare.slice(url.length))
+    } else if (starred !== undefined || underlined !== undefined) {
+      runs.push(...runsOf((starred ?? underlined)!, { ...style, bold: true }))
+    } else if (struck !== undefined) {
+      runs.push(...runsOf(struck, { ...style, strike: true }))
+    } else {
+      runs.push(...runsOf((slanted ?? leaned)!, { ...style, italic: true }))
     }
 
-    at = start + match[0].length
+    at = start + whole.length
   }
 
-  if (at < text.length) runs.push({ text: text.slice(at) })
+  plain(text.slice(at))
 
   return runs
 }
 
-/** A thread's text as the band shows it, links read as their labels. */
+/**
+ * A thread's text as runs, its inline Markdown read: `**bold**`, `*italic*`,
+ * `~~struck~~`, a code span, a link `[label](url)` as its label, and a bare
+ * address linking to itself. The band draws text, not Markdown, and a
+ * thread is one line, so the inline marks are all there is to read.
+ */
+export const segments = (text: string): Segment[] => runsOf(text, {})
+
+/** A thread's text as the band shows it, its Markdown marks left out. */
 export const shown = (text: string): string =>
   segments(text)
     .map(run => run.text)

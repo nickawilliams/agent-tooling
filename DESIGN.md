@@ -1406,3 +1406,13 @@ engine won't take refuses the whole tree, as a bad color does, so only
 `https:` (or `http://localhost`) addresses in printable ASCII with no
 user part become links; the rest stay text. Widths and the line budget
 count what shows, not the Markdown.
+
+**Inline Markdown in the band** (2026-12-02). The run splitting grew
+from links to the rest of what one line can hold: bold, italic,
+struck-through, and code spans, nested as written, each drawn with a
+nested `Text`. A code span takes the color replies give one, on open
+rows only, so a dimmed row stays one tone. Underscores and lone stars
+set words only at a word's edge, a little stricter than CommonMark, so
+`snake_case` and `2*3*4` are left alone. The engine's `Markdown` element
+was again passed over: it is a block that wraps and colors itself, and
+the app's rows have to stay one line tall.

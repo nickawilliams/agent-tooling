@@ -914,3 +914,33 @@ test('links in a thread are read out of its text', () => {
     { text: '…' },
   ])
 })
+
+test('inline markdown in a thread is read into how its words are set', () => {
+  expect(segments('Run `npm test` on **main** and *wait*.')).toEqual([
+    { text: 'Run ' },
+    { text: 'npm test', code: true },
+    { text: ' on ' },
+    { text: 'main', bold: true },
+    { text: ' and ' },
+    { text: 'wait', italic: true },
+    { text: '.' },
+  ])
+  // Marks nest, and a link's label is read too.
+  expect(segments('**See [`EX-1`](https://example.com/x) now**')).toEqual([
+    { text: 'See ', bold: true },
+    { text: 'EX-1', bold: true, href: 'https://example.com/x', code: true },
+    { text: ' now', bold: true },
+  ])
+  // Underscores and stars inside words, and inside code, are left alone.
+  expect(segments('Set default_sort_order to 2*3*4 in `a_b_c`.')).toEqual([
+    { text: 'Set default_sort_order to 2*3*4 in ' },
+    { text: 'a_b_c', code: true },
+    { text: '.' },
+  ])
+  expect(segments('~~old~~ _new_')).toEqual([
+    { text: 'old', strike: true },
+    { text: ' ' },
+    { text: 'new', italic: true },
+  ])
+  expect(shown('Run `npm test` on **main**.')).toBe('Run npm test on main.')
+})
