@@ -88,6 +88,16 @@
         "print"
       ],
       "default": "dialog"
+    },
+    "answer_delivery": {
+      "type": "string",
+      "title": "An answer typed in the thread dialog",
+      "description": "fill puts it in the prompt as \"OT7: <answer>\" for you to send. send submits it for you once the last dialog is done; Claude then reads it as a message from the plugin, not as your own prompt, and may ask you to confirm before acting on it.",
+      "options": [
+        "fill",
+        "send"
+      ],
+      "default": "fill"
     }
   }
 }

@@ -1364,3 +1364,13 @@ the tool's `status` input, `status_style`. A stored register's `state`
 field is read and rewritten as `status` on load, the tool still takes
 `state`, and a saved `state_style` is still honored. The in-session
 shape tag went to `registry-3`.
+
+**Sending a dialog answer** (2026-12-02). An `answer_delivery` setting
+lets a typed dialog answer be submitted for the person (`send`) instead
+of written into the prompt (`fill`, the default). Tried live:
+`$.prompt.submit` works, but the prompt is recorded with the plugin as
+its origin and the model reads it as "The open-threads plugin sent a
+message", not as the person's own; and the register doesn't ride with
+it, since the plugin's prompt hook doesn't see a prompt the plugin
+submits and the call can't carry context. An approval sent that way has
+a plugin's authority, so sending stays opt-in.

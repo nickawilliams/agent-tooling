@@ -394,7 +394,7 @@ export const ASK_CHIP = 'Open Thread'
  * weight (Markdown and terminal codes show as written, found by trial), so
  * the shape is all in the lines and labels.
  */
-export const askOf = (thread: Thread): string =>
+export const askOf = (thread: Thread, isSent = false): string =>
   [
     `${handle(thread.n)} (${thread.status})`,
     '',
@@ -402,7 +402,9 @@ export const askOf = (thread: Thread): string =>
     ...(thread.reason === undefined ? [] : ['', `Reason: ${thread.reason}`]),
     ...(thread.context === undefined ? [] : ['', `Context: ${thread.context}`]),
     '',
-    'Choose a move, or type an answer to put in your prompt.',
+    isSent
+      ? 'Choose a move, or type an answer to send.'
+      : 'Choose a move, or type an answer to put in your prompt.',
   ].join('\n')
 
 /**
@@ -425,8 +427,8 @@ export const opFor = (thread: Thread, answer: string): Op | undefined => {
 
 /**
  * What the person typed under the dialog's Other, or nothing when they chose
- * an option. It is their answer to the thread, for the model: it goes into
- * the prompt as `OT7: <answer>`, theirs to send.
+ * an option. It is their answer to the thread, for the model, as
+ * `OT7: <answer>`: put in the prompt for them to send, or sent for them.
  */
 export const typedFor = (thread: Thread, answer: string): string | undefined => {
   const typed = answer.trim()

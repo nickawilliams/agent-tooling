@@ -307,6 +307,12 @@ export const register: Register = (on, options) => {
   // The `record_view` setting: `/ot OT7` asks about the thread in the
   // engine's own question dialog, or prints its record in the transcript.
   const asksAbout = options.record_view !== 'print'
+  // The `answer_delivery` setting: an answer typed in the thread dialog is
+  // put in the prompt for the person to send, or sent for them. Sent, it
+  // reaches the model as a message from this plugin, not as the person's
+  // own prompt, and without the register beside it (both seen by trial), so
+  // the default leaves the sending to them.
+  const sendsAnswers = options.answer_delivery === 'send'
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
     options.press_action === 'cite' || options.press_action === 'answer'
@@ -480,10 +486,8 @@ export const register: Register = (on, options) => {
         // One dialog per thread, in turn. The plugin owns the store, so a
         // chosen move changes the register with no model turn; the model
         // reads the new status beside the next prompt. Text typed under Other
-        // is the person's answer to the thread, for the model: it is written
-        // into the prompt as `OT7: <answer>` once the dialogs are done, since
-        // the prompt can't be filled while one is up. A dialog dismissed
-        // stops the run. Not awaited: the command returns so the dialog can
+        // is the person's answer to the thread, for the model. A dialog
+        // dismissed stops the run; answers already typed are still kept. Not awaited: the command returns so the dialog can
         // take the screen.
         void (async () => {
           const typed: [number, string][] = []
@@ -494,7 +498,7 @@ export const register: Register = (on, options) => {
 
               if (thread === undefined) continue
 
-              const answer = await $.ui.ask(askOf(thread), {
+              const answer = await $.ui.ask(askOf(thread, sendsAnswers), {
                 options: [
                   LEAVE_LABEL,
                   ...movesFor(thread.status).map(move => MOVE_LABEL[move]),
@@ -516,15 +520,38 @@ export const register: Register = (on, options) => {
               if (words !== undefined) typed.push([n, words])
             }
           } finally {
-            for (const [n, words] of typed) {
-              const box = await $.prompt
-                .read()
-                .catch(() => ({ text: '', cursor: 0 }))
-              const next = answered(box.text, n, words)
+            // The answers typed are for the model, a line per thread. They
+            // are written into the prompt once the dialogs are done, since
+            // it can't be filled while one is up, or sent as one prompt
+            // where the setting says so; the person's draft then stays put.
+            if (typed.length > 0) {
+              const sent =
+                sendsAnswers &&
+                (await $.prompt
+                  .submit({
+                    text: typed
+                      .map(([n, words]) => `${handle(n)}: ${words}`)
+                      .join('\n'),
+                  })
+                  .then(
+                    () => true,
+                    () => false,
+                  ))
 
-              await $.prompt
-                .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
-                .catch(() => undefined)
+              // Where a prompt can't be sent, the answers are left in the
+              // box for the person to send.
+              if (!sent) {
+                for (const [n, words] of typed) {
+                  const box = await $.prompt
+                    .read()
+                    .catch(() => ({ text: '', cursor: 0 }))
+                  const next = answered(box.text, n, words)
+
+                  await $.prompt
+                    .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
+                    .catch(() => undefined)
+                }
+              }
             }
           }
         })().catch(() => {})
