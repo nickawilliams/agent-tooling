@@ -1448,7 +1448,15 @@ these are no longer read. `press_action` keeps its three modes by
 choice. `max_lines` went the same day: the height is the engine's to
 scroll, as its default of 0 already had it, and with it went the
 plugin's own reading of inline Markdown, which only the line estimate
-still used. `answer_delivery` is still to be decided.
+still used. `answer_delivery` went last: an answer typed in the dialog
+always fills the prompt. A trial of the same "go" three ways settled
+it. Typed as a prompt, it is the person's own. Sent by `/ot 27 go`, it
+arrives as the plugin's message, but the typed command sits in the
+transcript just before it and the register comes with it. Sent from
+the dialog, it arrives as the plugin's message with no record of the
+typing and no register, so the model has only context to go on. Four
+settings remain: `default_filter`, `default_sort`, `press_action`, and
+`nerd_font`.
 
 That let the apps share the terminal's rows, and the desktop app took
 four tries, each seen in a screenshot. It centers a row's cells beside

@@ -289,12 +289,6 @@ export const register: Register = (on, options) => {
   // The `nerd_font` setting: the status marks come from a Nerd Font. Only a
   // terminal draws in the person's own font, so an app keeps the plain marks.
   const hasNerdFont = options.nerd_font === true
-  // The `answer_delivery` setting: an answer typed in the thread dialog is
-  // put in the prompt for the person to send, or sent for them. Sent, it
-  // reaches the model as a message from this plugin, not as the person's
-  // own prompt, and without the register beside it (both seen by trial), so
-  // the default leaves the sending to them.
-  const sendsAnswers = options.answer_delivery === 'send'
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
     options.press_action === 'cite' || options.press_action === 'answer'
@@ -574,7 +568,7 @@ export const register: Register = (on, options) => {
 
               if (thread === undefined) continue
 
-              const answer = await $.ui.ask(askOf(thread, sendsAnswers), {
+              const answer = await $.ui.ask(askOf(thread), {
                 options: [
                   LEAVE_LABEL,
                   ...movesFor(thread.status).map(move => MOVE_LABEL[move]),
@@ -598,36 +592,18 @@ export const register: Register = (on, options) => {
           } finally {
             // The answers typed are for the model, a line per thread. They
             // are written into the prompt once the dialogs are done, since
-            // it can't be filled while one is up, or sent as one prompt
-            // where the setting says so; the person's draft then stays put.
-            if (typed.length > 0) {
-              const sent =
-                sendsAnswers &&
-                (await $.prompt
-                  .submit({
-                    text: typed
-                      .map(([n, words]) => `${handle(n)}: ${words}`)
-                      .join('\n'),
-                  })
-                  .then(
-                    () => true,
-                    () => false,
-                  ))
+            // it can't be filled while one is up, and left for the person
+            // to send: a prompt the plugin sent would reach the model as
+            // the plugin's message, with no record of who typed it.
+            for (const [n, words] of typed) {
+              const box = await $.prompt
+                .read()
+                .catch(() => ({ text: '', cursor: 0 }))
+              const next = answered(box.text, n, words)
 
-              // Where a prompt can't be sent, the answers are left in the
-              // box for the person to send.
-              if (!sent) {
-                for (const [n, words] of typed) {
-                  const box = await $.prompt
-                    .read()
-                    .catch(() => ({ text: '', cursor: 0 }))
-                  const next = answered(box.text, n, words)
-
-                  await $.prompt
-                    .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
-                    .catch(() => undefined)
-                }
-              }
+              await $.prompt
+                .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
+                .catch(() => undefined)
             }
           }
         })().catch(() => {})

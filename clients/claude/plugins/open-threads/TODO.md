@@ -30,14 +30,14 @@ naming a non-default filter in the band's title, was dropped on
       the old `state` field, the tool's old `state` field, and a saved
       `state_style` setting are all still read.
 
-- [ ] **4. Cut the settings to real preferences.** Done on 2026-12-04:
-      `title_position` removed along with the band's title, `status_style`
-      removed (glyphs always), `record_view` removed (replaced by
-      `/ot show`), and `text_overflow` earlier. `press_action` keeps all
-      three modes, by choice. `max_lines` removed too, and with it the
-      plugin's own Markdown reading, which only its line estimate used.
-      Still to decide: `answer_delivery` (OT24). The remaining names
-      stay as they are.
+- [x] **4. Cut the settings to real preferences.** Four remain:
+      `default_filter`, `default_sort`, `press_action` (all three modes,
+      by choice), and `nerd_font`. Removed: `title_position` with the
+      band's title, `status_style` (glyphs always), `record_view`
+      (replaced by `/ot show`), `text_overflow` (always wraps),
+      `max_lines` with the plugin's own Markdown reading, and
+      `answer_delivery` (a dialog answer always fills the prompt). The
+      remaining names stay as they are.
 
 - [x] **5. Make a wrong invocation helpful.** An unknown first word
       lists the verbs and the filters. `/ot 9, 13 some text` was the
@@ -45,9 +45,9 @@ naming a non-default filter in the band's title, was dropped on
       sending `OT9, OT13: some text` to the model as the answer to those
       threads.
 
-- [ ] **Follow-ups.** OT18 stays parked, since `press_action` kept its
-      modes. Decide OT24 before removing `answer_delivery`. Update `README.md`
-      and `DESIGN.md` for the new grammar and the shorter settings list.
+- [x] **Follow-ups.** OT18 stays parked, since `press_action` kept its
+      modes. OT24 was decided as `fill`. `README.md` and `DESIGN.md`
+      follow the new grammar and the shorter settings list.
 
 ## Left alone on purpose
 

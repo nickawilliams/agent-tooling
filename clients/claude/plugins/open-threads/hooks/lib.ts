@@ -394,7 +394,7 @@ export const ASK_CHIP = 'Open Thread'
  * weight (Markdown and terminal codes show as written, found by trial), so
  * the shape is all in the lines and labels.
  */
-export const askOf = (thread: Thread, isSent = false): string =>
+export const askOf = (thread: Thread): string =>
   [
     `${handle(thread.n)} (${thread.status})`,
     '',
@@ -402,9 +402,7 @@ export const askOf = (thread: Thread, isSent = false): string =>
     ...(thread.reason === undefined ? [] : ['', `Reason: ${thread.reason}`]),
     ...(thread.context === undefined ? [] : ['', `Context: ${thread.context}`]),
     '',
-    isSent
-      ? 'Choose a move, or type an answer to send.'
-      : 'Choose a move, or type an answer to put in your prompt.',
+    'Choose a move, or type an answer to put in your prompt.',
   ].join('\n')
 
 /**
