@@ -7,7 +7,9 @@ told apart only by the shape of its arguments, that actions on a thread
 are reachable only through a dialog, and that the settings hold several
 leftovers from experiments.
 
-Suggested order: 1 with 5, then 4, with 2 and 3 riding along.
+Suggested order: 1 with 5, then 4, with 3 riding along. Recommendation 2,
+naming a non-default filter in the band's title, was dropped on
+2026-12-04 as something not wanted; the others keep their numbers.
 
 - [x] **1. Give the command a grammar where the first word decides the
       job.** Make bare `/ot` toggle the band on and off instead of
@@ -22,10 +24,6 @@ Suggested order: 1 with 5, then 4, with 2 and 3 riding along.
       imperative and the filters are states, so the two stop colliding;
       the dialog becomes the "let me look first" path and the verbs the
       fast one.
-
-- [ ] **2. Say what the band is showing.** When a filter or sort other
-      than the default is on, name it in the band's title edge, such as
-      "Open Threads · parked".
 
 - [x] **3. Use one word for a thread's status.** "Status" everywhere:
       code, the tool's field, settings, and docs. A register stored with
