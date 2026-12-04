@@ -1458,6 +1458,18 @@ typing and no register, so the model has only context to go on. Four
 settings remain: `default_filter`, `default_sort`, `press_action`, and
 `nerd_font`.
 
+**The model asks** (2026-12-04). `/ot OT7, OT9` no longer opens a dialog
+of the plugin's own. It sends "Ask me about OT7, OT9." and the model
+asks with AskUserQuestion: a tab per thread, four to a call, options
+that are the answers each thread calls for, then it acts in the same
+turn. The rules for asking are in the tool's description. The plugin's
+dialog cost no model turn, but an answer typed into it reached the
+model only as a prompt, so it had to be put in the box and sent a second
+time to count as the person's; an answer to the model's own question
+comes back as theirs. The cost is a turn each time, and the request
+waits behind a turn in flight. The moves that need no model stay as
+verbs (`/ot close 7`), and `/ot 7 <words>` still answers in words.
+
 That let the apps share the terminal's rows, and the desktop app took
 four tries, each seen in a screenshot. It centers a row's cells beside
 wrapped text unless they are held to the top. Its type is proportional,

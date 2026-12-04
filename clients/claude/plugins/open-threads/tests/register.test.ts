@@ -9,16 +9,12 @@ import {
   emptyRegistry,
   fitted,
   card,
+  askRequest,
   commandDraft,
   parseHandles,
   markdownLine,
   parseAnswer,
   parseVerb,
-  askOf,
-  movesFor,
-  answered,
-  opFor,
-  typedFor,
   hiddenCounts,
   normalized,
   ordered,
@@ -712,54 +708,9 @@ test(
   },
 )
 
-test('the thread dialog offers the moves a status allows and applies the answer', () => {
-  for (const status of ['open', 'waiting', 'parked', 'closed'] as const) {
-    expect(movesFor(status)).toEqual(['close', 'park', 'reopen'])
-  }
-
-  const start = applyOps(
-    emptyRegistry('s', 0),
-    [{ action: 'open', text: 'One.', context: 'Why.' }],
-    1,
-  ).registry
-  const open = start.threads[0]!
-  const after = (answer: string) => {
-    const op = opFor(open, answer)
-
-    return op === undefined
-      ? open
-      : applyOps(start, [op], 2).registry.threads[0]!
-  }
-
-  expect(askOf(open)).toBe(
-    'OT1 (open)\n\nOne.\n\nContext: Why.\n\nChoose a move, or type an answer to put in your prompt.',
-  )
-  expect(after('Park').status).toBe('parked')
-  expect(after('Close').reason).toBe('Closed by the user from the thread dialog.')
-  expect(after('Leave it').status).toBe('open')
-  // Text typed under Other is an answer for the model, not a move.
-  expect(after('Use SQLite.').status).toBe('open')
-  expect(typedFor(open, ' Use SQLite. ')).toBe('Use SQLite.')
-  expect(typedFor(open, 'Park')).toBeUndefined()
-  expect(typedFor(open, 'Leave it')).toBeUndefined()
-  // It lands on the thread's own line in the draft, after what is there.
-  expect(answered('', 1, 'Use SQLite.').text).toBe('OT1: Use SQLite.')
-  expect(answered('OT2: yes', 1, 'Use SQLite.').text).toBe(
-    'OT2: yes\nOT1: Use SQLite.',
-  )
-  expect(answered('OT1: maybe', 1, 'or SQLite').text).toBe('OT1: maybe or SQLite')
-
-  const closed = after('Close')
-
-  // The move a thread is already at changes nothing.
-  expect(opFor(open, 'Reopen')).toBeUndefined()
-  expect(typedFor(open, 'Reopen')).toBeUndefined()
-  expect(opFor(closed, 'Close')).toBeUndefined()
-  expect(
-    applyOps(applyOps(start, [opFor(open, 'Close')!], 2).registry, [opFor(closed, 'Park')!], 3)
-      .registry.threads[0]!.status,
-  ).toBe('parked')
-  expect(opFor(closed, 'Reopen')).toEqual({ action: 'reopen', handle: 1 })
+test('handles alone ask the model to ask about those threads', () => {
+  expect(askRequest([7])).toBe('Ask me about OT7.')
+  expect(askRequest([7, 9, 13])).toBe('Ask me about OT7, OT9, OT13.')
 })
 
 test('command mode builds an /ot command from the handles pressed', () => {

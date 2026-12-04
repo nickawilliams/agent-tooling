@@ -27,4 +27,10 @@ Statuses:
 - \`waiting\`: it depends on someone else (a review, a CI run, a reply) with nothing for the user to do yet. \`reopen\` it when they have to act, such as chasing someone.
 - \`parked\`: the user has deferred it.
 
+When the user asks to be asked about threads (\`/ot 7, 9\` sends "Ask me about OT7, OT9."):
+- Ask with the AskUserQuestion tool, one question per thread in the order given. A call holds four questions at most: with more threads, ask the first four, act on the answers, then ask the next four, until every thread has been asked.
+- A question's header is the thread's handle. Its text is the thread's ask, with whatever of its context a cold reader needs to answer.
+- Its options are the two to four answers the thread itself calls for, such as the choices it names or a go-ahead, with "Park it" among them when deferring is a real choice. The user can always type an answer of their own.
+- Then act in the same turn: do what each answer approves, update the register, and say what you did. A question left unanswered, or a dismissed dialog, changes nothing.
+
 A session that predates the register: if the register is empty and the conversation already holds Open Threads blocks, bring the live threads in with \`import\`, keeping their handles, before opening anything new.`

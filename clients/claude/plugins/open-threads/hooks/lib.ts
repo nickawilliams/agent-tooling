@@ -348,20 +348,8 @@ export const historyOf = (thread: Thread): string[] =>
     return `${stamp(event.at)}  ${isRepeat ? did : `${did}: ${event.note}`}`
   })
 
-/** What a person can do to a thread from its dialog, given where it stands. */
+/** What a person can do to a thread with a `/ot` verb. */
 export type ThreadMove = 'reopen' | 'park' | 'close'
-
-/**
- * The moves, in the order the dialog lists them after "Leave it". Every
- * status gets the same ones in the same places, so a number always means the
- * same thing; the move a thread is already at changes nothing. Waiting is
- * the agent's to set, since it needs saying who or what is waited on.
- */
-export const movesFor = (_status: ThreadStatus): readonly ThreadMove[] => [
-  'close',
-  'park',
-  'reopen',
-]
 
 /** Where a move leaves a thread. */
 const MOVE_STATUS: Record<ThreadMove, ThreadStatus> = {
@@ -370,89 +358,15 @@ const MOVE_STATUS: Record<ThreadMove, ThreadStatus> = {
   reopen: 'open',
 }
 
-export const MOVE_LABEL: Record<ThreadMove, string> = {
-  reopen: 'Reopen',
-  park: 'Park',
-  close: 'Close',
-}
-
 /**
- * The dialog's first option, so the one Enter picks: change nothing. A
- * dialog answered by accident then does no harm.
+ * What `/ot OT7, OT9` sends the model: a request to ask the person about
+ * those threads. How to ask is in the tool's description.
  */
-export const LEAVE_LABEL = 'Leave it'
+export const askRequest = (handles: readonly number[]): string =>
+  `Ask me about ${handles.map(handle).join(', ')}.`
 
 /**
- * The chip the dialog draws above the question. It is cut at 12 characters
- * (found by trial), too few for a handle with its status, so it names the
- * kind of thing and the body's first line carries the handle.
- */
-export const ASK_CHIP = 'Open Thread'
-
-/**
- * What `/ot OT7`'s dialog asks. The dialog draws it as plain text in one
- * weight (Markdown and terminal codes show as written, found by trial), so
- * the shape is all in the lines and labels.
- */
-export const askOf = (thread: Thread): string =>
-  [
-    `${handle(thread.n)} (${thread.status})`,
-    '',
-    thread.text,
-    ...(thread.reason === undefined ? [] : ['', `Reason: ${thread.reason}`]),
-    ...(thread.context === undefined ? [] : ['', `Context: ${thread.context}`]),
-    '',
-    'Choose a move, or type an answer to put in your prompt.',
-  ].join('\n')
-
-/**
- * The register change a dialog answer makes, as the tool would be asked for
- * it, or none: an option's label is its move, and leaving it or typing an
- * answer changes nothing in the register.
- */
-export const opFor = (thread: Thread, answer: string): Op | undefined => {
-  const move = movesFor(thread.status).find(one => MOVE_LABEL[one] === answer)
-
-  if (move === undefined || MOVE_STATUS[move] === thread.status) return undefined
-  if (move === 'reopen') return { action: 'reopen', handle: thread.n }
-
-  return {
-    action: move,
-    handle: thread.n,
-    reason: `${move === 'close' ? 'Closed' : 'Parked'} by the user from the thread dialog.`,
-  }
-}
-
-/**
- * What the person typed under the dialog's Other, or nothing when they chose
- * an option. It is their answer to the thread, for the model, as
- * `OT7: <answer>`: put in the prompt for them to send, or sent for them.
- */
-export const typedFor = (thread: Thread, answer: string): string | undefined => {
-  const typed = answer.trim()
-  const isLabel =
-    answer === LEAVE_LABEL ||
-    movesFor(thread.status).some(move => MOVE_LABEL[move] === answer)
-
-  return isLabel || typed === '' ? undefined : typed
-}
-
-/** The draft with a typed answer on the thread's own `OT7: ` line. */
-export const answered = (
-  draft: string,
-  n: number,
-  typed: string,
-): { text: string; cursor: number } => {
-  const line = answerLine(draft, n)
-  const before = line.text.slice(0, line.cursor)
-  const lead = before.endsWith(': ') || before.endsWith(' ') ? '' : ' '
-  const text = `${before}${lead}${typed}${line.text.slice(line.cursor)}`
-
-  return { text, cursor: before.length + lead.length + typed.length }
-}
-
-/**
- * One thread as `/ot OT7` prints it for a person: a line saying which thread
+ * One thread as `/ot show 7` prints it for a person: a line saying which thread
  * and where it stands, its text, then its context and history under labels.
  * The transcript draws a command's output as Markdown, so the handle and the
  * labels are bold and the history is a list.

@@ -51,6 +51,6 @@ naming a non-default filter in the band's title, was dropped on
 
 ## Left alone on purpose
 
-The band's look, the dialog's four fixed options, the rules in the tool
+The band's look, the rules in the tool
 description, and a handle press building the `/ot` command. Those have
 settled.

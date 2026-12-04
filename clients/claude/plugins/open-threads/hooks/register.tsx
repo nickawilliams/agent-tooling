@@ -17,15 +17,8 @@ import {
   detailsOf,
   fitted,
   markdownLine,
-  ASK_CHIP,
+  askRequest,
   commandDraft,
-  LEAVE_LABEL,
-  MOVE_LABEL,
-  askOf,
-  movesFor,
-  answered,
-  opFor,
-  typedFor,
   NERD_GLYPH,
   STATUS_GLYPH,
   emptyRegistry,
@@ -544,7 +537,7 @@ export const register: Register = (on, options) => {
     const isShow = asked !== undefined
 
     if (handles !== undefined) {
-      // The dialog needs someone to ask, and a thread to ask about. Handles
+      // Asking needs someone to ask, and a thread to ask about. Handles
       // the register doesn't hold are still answered in the transcript.
       const known = handles.filter(n =>
         registry.threads.some(thread => thread.n === n),
@@ -553,64 +546,30 @@ export const register: Register = (on, options) => {
 
       if (!isShow && known.length > 0 && attached.length > 0) {
         const unknown = handles.filter(n => !known.includes(n))
-        // One dialog per thread, in turn. The plugin owns the store, so a
-        // chosen move changes the register with no model turn; the model
-        // reads the new status beside the next prompt. Text typed under Other
-        // is the person's answer to the thread, for the model. A dialog
-        // dismissed stops the run; answers already typed are still kept. Not awaited: the command returns so the dialog can
-        // take the screen.
-        void (async () => {
-          const typed: [number, string][] = []
+        // The model does the asking, in the engine's question dialog: an
+        // answer then comes back to it as the person's own, one question
+        // per thread side by side, and it acts in the same turn. (A dialog
+        // of the plugin's own was tried first. It cost no model turn, but
+        // an answer typed into it had to be put in the prompt and sent a
+        // second time to count as the person's.) The request goes once
+        // this hook has returned, as a prompt can't be sent from inside it.
+        const text = askRequest(known)
 
-          try {
-            for (const n of known) {
-              const thread = (await load($)).threads.find(one => one.n === n)
+        $.clock.after(0, () => {
+          void $.prompt.submit({ text }).catch(async () => {
+            await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
+          })
+        })
 
-              if (thread === undefined) continue
+        if (unknown.length === 0) {
+          return { context: [registerForModel(registry, now)] }
+        }
 
-              const answer = await $.ui.ask(askOf(thread), {
-                options: [
-                  LEAVE_LABEL,
-                  ...movesFor(thread.status).map(move => MOVE_LABEL[move]),
-                ],
-                header: ASK_CHIP,
-              })
-              const op = opFor(thread, answer)
-              const words = typedFor(thread, answer)
-
-              if (op !== undefined) {
-                const applied = applyOps(
-                  await load($),
-                  [op],
-                  await $.clock.now(),
-                )
-
-                await save($, applied.registry)
-              }
-              if (words !== undefined) typed.push([n, words])
-            }
-          } finally {
-            // The answers typed are for the model, a line per thread. They
-            // are written into the prompt once the dialogs are done, since
-            // it can't be filled while one is up, and left for the person
-            // to send: a prompt the plugin sent would reach the model as
-            // the plugin's message, with no record of who typed it.
-            for (const [n, words] of typed) {
-              const box = await $.prompt
-                .read()
-                .catch(() => ({ text: '', cursor: 0 }))
-              const next = answered(box.text, n, words)
-
-              await $.prompt
-                .fill({ text: next.text, mode: 'replace', cursor: next.cursor })
-                .catch(() => undefined)
-            }
-          }
-        })().catch(() => {})
-
-        return unknown.length === 0
-          ? {}
-          : { text: detailsOf(registry, unknown), isTextDisplayOnly: true }
+        return {
+          text: detailsOf(registry, unknown),
+          isTextDisplayOnly: true,
+          context: [registerForModel(registry, now)],
+        }
       }
 
       // The terminal's dim code would show as stray characters in an app.
