@@ -134,7 +134,7 @@ list of threads in its replies: when a turn changes a thread the reply
 doesn't mention, the plugin adds one line saying so.
 
 A band above the prompt is the one view of the register: in the
-terminal a bordered box with the title set into its top edge, then one
+terminal a bordered box, with one
 row per thread (a mark for its status, then the handle in bold, then its
 text, drawn as Markdown and wrapped onto as many lines as it needs), open threads only by default, and a last line counting the statuses
 not listed.
@@ -158,13 +158,11 @@ type an answer, which is put in the prompt as `OT7: <answer>` to send.
 Several handles (`/ot OT3, OT4 and OT65`) are asked in turn. Pressing a
 handle in the band builds that command, `/ot OT7, OT9`; settings can
 make a press write an `OT7: ` answer line or a comma-joined citation
-instead, and make `/ot OT7` print the thread's full record.
+instead.
 
-Settings (`/config`) cover the default filter and sort, where the title
-sits or whether it shows, whether a status is a mark or a `(parked)`
-prefix, whether the marks are Nerd Font icons, a cap on the band's
-lines, what `/ot OT7` does, and what a
-press does. The plugin replaced the "Open Threads" section of the global
+Settings (`/config`) cover the default filter and sort, whether the
+marks are Nerd Font icons, a cap on the band's lines, how an answer
+typed in the dialog is delivered, and what a press does. The plugin replaced the "Open Threads" section of the global
 instructions on 2026-12-01. A session that was already running picks it
 up on `/reload-plugins`. Check the plugin with `claude plugin validate`
 and `claude plugin test` on its folder.

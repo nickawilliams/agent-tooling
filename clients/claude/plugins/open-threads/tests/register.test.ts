@@ -265,10 +265,10 @@ test('the band lists the open threads on every surface', async ($, on) => {
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const band = await $.ui.mount({ ...BAND, surface })
 
-    // In the terminal the title is spaced to break the border it sits in.
+    // The band is its rows alone: no surface draws a title over them.
     expect(
-      (await band.find({ type: 'Text', text: /Open Threads/ }))?.text?.trim(),
-    ).toBe('Open Threads')
+      await band.find({ type: 'Text', text: /Open Threads/ }),
+    ).toBeUndefined()
     expect(await band.find({ type: 'Button', key: 'band-1' })).toBeDefined()
     // A thread's text is drawn as Markdown on every surface.
     expect(
@@ -384,7 +384,7 @@ test('a band row is cut to the width it has', () => {
 
 test(
   '/ot sets what the band lists and stays out of the transcript',
-  { options: { record_view: 'print' } },
+  {},
   async ($, on) => {
   const stored = applyOps(
     emptyRegistry('session-d', 0),
@@ -456,12 +456,12 @@ test(
   )
   expect((await run('close')).text).toContain('/ot close needs a thread')
 
-  // One thread is always printed: nothing else shows its context and history.
-  expect((await run('OT1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
-  expect((await run('1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
+  // `show` prints a thread: nothing else shows its context and history.
+  expect((await run('show OT1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
+  expect((await run('show 1')).text).toContain('**`● OT1`** · *open*\n> Still open.')
 
   // Several at once, written as they would be mid-sentence.
-  const several = (await run('OT1, OT2 and OT9')).text ?? ''
+  const several = (await run('show OT1, OT2 and OT9')).text ?? ''
   expect(several).toContain('**`● OT1`** · *open*\n> Still open.')
   expect(several).toContain('**`✓ OT2`** · *closed:* done\n> Done.')
   expect(several).toContain('OT9: no such thread.')
@@ -546,7 +546,7 @@ test('rows are grouped by status, or put in handle order', () => {
 
 test(
   'the configured defaults are what /ot reset goes back to',
-  { options: { default_filter: 'some', default_sort: 'id', title_position: 'hidden' } },
+  { options: { default_filter: 'some', default_sort: 'id' } },
   async ($, on) => {
     const stored = applyOps(
       emptyRegistry('session-e', 0),
@@ -574,15 +574,6 @@ test(
       await band.unmount()
 
       return found !== undefined
-    }
-
-    // With the title off, no surface draws one.
-    for (const surface of ['terminal', 'desktop'] as const) {
-      const band = await $.ui.mount({ ...BAND, surface })
-      expect(
-        await band.find({ type: 'Text', text: /Open Threads/ }),
-      ).toBeUndefined()
-      await band.unmount()
     }
 
     // Before any /ot, the band already follows the setting.
@@ -653,42 +644,35 @@ test('answer mode starts a line per handle, caret at its end', () => {
   expect(again.cursor).toBe('OT7: yes'.length)
 })
 
-for (const [style, mark, prefix] of [
-  ['glyph', true, false],
-  ['prefix', false, true],
-] as const) {
-  test(
-    `status_style ${style} marks a parked thread`,
-    { options: { default_filter: 'some', status_style: style } },
-    async ($, on) => {
-      const stored = applyOps(
-        emptyRegistry('session-g', 0),
-        [
-          { action: 'open', text: 'Open one.' },
-          { action: 'open', text: 'Parked one.', status: 'parked' },
-        ],
-        1,
-      ).registry
-      mock.store(on, { 'registry:session-g': stored })
-      mock.clock(on, { now: 2_000 })
-      on('session.id', () => ({ value: 'session-g' }))
-      on('session.surfaces', () => ({ value: ['terminal'] }))
-      on('tool.register', () => ({ value: { tool: TOOL } }))
-      on('command.register', () => ({ value: { command: 'ot' } }))
-      on('session.start', (_, e) => ({ cwd: e.cwd }))
+test(
+  'a status mark leads each row, and the text carries no status',
+  { options: { default_filter: 'some' } },
+  async ($, on) => {
+    const stored = applyOps(
+      emptyRegistry('session-g', 0),
+      [
+        { action: 'open', text: 'Open one.' },
+        { action: 'open', text: 'Parked one.', status: 'parked' },
+      ],
+      1,
+    ).registry
+    mock.store(on, { 'registry:session-g': stored })
+    mock.clock(on, { now: 2_000 })
+    on('session.id', () => ({ value: 'session-g' }))
+    on('session.surfaces', () => ({ value: ['terminal'] }))
+    on('tool.register', () => ({ value: { tool: TOOL } }))
+    on('command.register', () => ({ value: { command: 'ot' } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
 
-      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-      expect((await band.find({ type: 'Text', text: /^○$/ })) !== undefined).toBe(mark)
-      expect((await band.find({ type: 'Text', text: /^●$/ })) !== undefined).toBe(mark)
-      expect(
-        (await band.find({ type: 'Markdown', text: /\(parked\) Parked one/ })) !== undefined,
-      ).toBe(prefix)
-      await band.unmount()
-    },
-  )
-}
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await band.find({ type: 'Text', text: /^○$/ })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: /^●$/ })).toBeDefined()
+    expect(await band.find({ type: 'Markdown', text: /^Parked one\.$/ })).toBeDefined()
+    await band.unmount()
+  },
+)
 
 test('max_lines budgets wrapped lines, never emptying the band', () => {
   expect(wrappedLines('one two three', 20)).toBe(1)

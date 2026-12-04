@@ -67,21 +67,16 @@ const isRegistry = (value: unknown): value is Registry =>
   Array.isArray((value as Registry).threads) &&
   typeof (value as Registry).next === 'number'
 
-// A row is the handle, a gap, the text. In an app, rows sit two columns in
-// from the heading; in the terminal the border already sets them off.
-const ROW_INDENT = 2
+// A row is the status mark, the handle, the text, with a gap between each.
 const COLUMN_GAP = 2
 // The border in the terminal: an edge and a column of padding on each side.
 const FRAME_COLUMNS = 4
-const TITLE = 'Open Threads'
 // A theme key, so the handles follow the person's theme.
 const HANDLE_COLOR = 'suggestion'
-// The theme's main text color: white on a dark theme.
-const TITLE_COLOR = 'text'
 // Dimming has one level, so a closed row goes a step further than a
 // waiting or parked one by being dimmed from the theme's faintest gray.
 const CLOSED_COLOR = 'subtle'
-// The band's first column is one mark per status (the `status_style` setting).
+// The band's first column is one mark per status.
 // Each is a single cell wide in a terminal and has no emoji form, which the
 // likelier marks (a pause sign, an hourglass) don't manage.
 const GLYPH_COLUMNS = 1
@@ -294,21 +289,12 @@ export const register: Register = (on, options) => {
   const defaultFilter: readonly ThreadStatus[] =
     parseFilter(String(options.default_filter ?? '')) ?? ['open']
   const defaultSort: Sort = options.default_sort === 'id' ? 'id' : 'status'
-  // The `title_position` setting also turns the title off: `hidden`, the
-  // band is its rows alone.
-  const hasTitle = options.title_position !== 'hidden'
-  // The `status_style` setting: a mark in a column before the handle, or a
-  // `(status)` prefix on the text of a thread that isn't open.
-  const hasGlyphs = (options.status_style ?? options.state_style) !== 'prefix'
   // The `max_lines` setting: the most lines of threads the band draws, with
   // the rest counted on its last line. 0 leaves the height to the engine.
   const maxLines = Math.max(0, Math.floor(Number(options.max_lines ?? 0)) || 0)
   // The `nerd_font` setting: the status marks come from a Nerd Font. Only a
   // terminal draws in the person's own font, so an app keeps the plain marks.
   const hasNerdFont = options.nerd_font === true
-  // The `record_view` setting: `/ot OT7` asks about the thread in the
-  // engine's own question dialog, or prints its record in the transcript.
-  const asksAbout = options.record_view !== 'print'
   // The `answer_delivery` setting: an answer typed in the thread dialog is
   // put in the prompt for the person to send, or sent for them. Sent, it
   // reaches the model as a message from this plugin, not as the person's
@@ -320,13 +306,6 @@ export const register: Register = (on, options) => {
     options.press_action === 'cite' || options.press_action === 'answer'
       ? options.press_action
       : 'command'
-  // The `title_position` setting: where along the top the title sits.
-  const titleJustify =
-    options.title_position === 'right'
-      ? 'flex-end'
-      : options.title_position === 'center'
-        ? 'center'
-        : 'flex-start'
 
   // Which statuses the band lists, and in what order. `/ot` sets both for the
   // session; whichever it leaves out goes back to its default.
@@ -584,7 +563,7 @@ export const register: Register = (on, options) => {
       )
       const attached = await $.session.surfaces()
 
-      if (!isShow && asksAbout && known.length > 0 && attached.length > 0) {
+      if (!isShow && known.length > 0 && attached.length > 0) {
         const unknown = handles.filter(n => !known.includes(n))
         // One dialog per thread, in turn. The plugin owns the store, so a
         // chosen move changes the register with no model turn; the model
@@ -761,7 +740,7 @@ export const register: Register = (on, options) => {
     const glyphCell = (): number | undefined => (isGrid ? undefined : 2)
     const inMarkdown = (thread: Thread) => (
       <Markdown
-        text={markdownLine(label(thread))}
+        text={markdownLine(thread.text)}
         dimColor={thread.status === 'closed'}
       />
     )
@@ -777,23 +756,18 @@ export const register: Register = (on, options) => {
       FRAME_COLUMNS -
       gutter -
       COLUMN_GAP -
-      (hasGlyphs ? GLYPH_COLUMNS + COLUMN_GAP : 0)
+      GLYPH_COLUMNS -
+      COLUMN_GAP
     const glyphOf = hasNerdFont && isGrid ? NERD_GLYPH : STATUS_GLYPH
-    const prefixed = (thread: Thread): string =>
-      hasGlyphs || thread.status === 'open'
-        ? thread.text
-        : `(${thread.status}) ${thread.text}`
     const rows = withinLines(
       sorted,
-      thread =>
-        isGrid ? wrappedLines(shown(prefixed(thread)), room) : 1,
+      thread => (isGrid ? wrappedLines(shown(thread.text), room) : 1),
       maxLines,
     )
     // Under the rows, one line counts the threads not on show, by status:
     // those the filter leaves out and those that didn't fit. It starts in
     // the text column, under the thread texts.
     const unseen = hiddenCounts(registry, rows, filter)
-    const label = prefixed
     const handleColor = (thread: Thread): string | undefined =>
       thread.status === 'open'
         ? HANDLE_COLOR
@@ -831,13 +805,11 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         {rows.map(thread => (
           <Box flexDirection="row" columnGap={gap()} alignItems="flex-start">
-            {hasGlyphs && (
-              <Box width={glyphCell()} flexShrink={0}>
-                <Text color={handleColor(thread)} dimColor={isDimmed(thread, isGrid)}>
-                  {glyphOf[thread.status]}
-                </Text>
-              </Box>
-            )}
+            <Box width={glyphCell()} flexShrink={0}>
+              <Text color={handleColor(thread)} dimColor={isDimmed(thread, isGrid)}>
+                {glyphOf[thread.status]}
+              </Text>
+            </Box>
             <Box width={handleCell()} flexShrink={0}>
               <Button
                 key={`band-${thread.n}`}
@@ -861,11 +833,9 @@ export const register: Register = (on, options) => {
         ))}
         {unseen !== '' && (
           <Box flexDirection="row" columnGap={gap()} alignItems="flex-start">
-            {hasGlyphs && (
-              <Box width={glyphCell()} flexShrink={0}>
-                <Text>{' '.repeat(GLYPH_COLUMNS)}</Text>
-              </Box>
-            )}
+            <Box width={glyphCell()} flexShrink={0}>
+              <Text>{' '.repeat(GLYPH_COLUMNS)}</Text>
+            </Box>
             <Box width={handleCell()} flexShrink={0}>
               <Text>{' '.repeat(gutter)}</Text>
             </Box>
@@ -875,61 +845,15 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // An app draws the band in a frame of its own, so there the title is a
-    // heading on the first row and the rows sit indented beneath it.
+    // An app draws the band in a frame of its own; the terminal gets a
+    // border here.
     if (!isGrid) {
-      return (
-        <Box flexDirection="column">
-          {hasTitle && (
-            <Box flexDirection="row" justifyContent={titleJustify}>
-              <Text bold color={TITLE_COLOR} size="heading">
-                {TITLE}
-              </Text>
-            </Box>
-          )}
-          <Box paddingLeft={hasTitle ? ROW_INDENT : 0}>{body}</Box>
-        </Box>
-      )
+      return body
     }
 
-    // In the terminal the rows sit in a border, with the title set into its
-    // top edge. A Box has no title of its own, and one can't draw on its own
-    // edge: whatever a child puts there is clipped. So the title belongs to a
-    // wrapper around the box and is placed over the wrapper's first row,
-    // which is the box's top edge, and spans it, so the title can sit at
-    // either end or in the middle. It comes after the box, because the later
-    // sibling is the one painted on top. The spaces at its ends break the
-    // edge around it. (Tried in a live terminal on Claude Code 2.1.330: a
-    // child with a negative top margin, a child placed at row -1, and a
-    // sibling before the box all drew nothing on the edge.)
-
     return (
-      <Box flexDirection="column">
-        <Box
-          flexDirection="column"
-          borderStyle="round"
-          borderDimColor
-          paddingX={1}
-        >
-          {body}
-        </Box>
-        {hasTitle && (
-          <Box
-            position="absolute"
-            top={0}
-            left={0}
-            right={0}
-            paddingX={2}
-            flexDirection="row"
-            justifyContent={titleJustify}
-          >
-            <Text bold color={TITLE_COLOR}>
-              {' '}
-              {TITLE}
-            </Text>
-            <Text> </Text>
-          </Box>
-        )}
+      <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
+        {body}
       </Box>
     )
   })

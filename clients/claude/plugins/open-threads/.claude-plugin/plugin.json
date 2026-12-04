@@ -24,18 +24,6 @@
       ],
       "default": "status"
     },
-    "title_position": {
-      "type": "string",
-      "title": "Band title",
-      "description": "Where the \"Open Threads\" title sits along the top of the band: left, center or right. hidden draws the band without a title.",
-      "options": [
-        "left",
-        "center",
-        "right",
-        "hidden"
-      ],
-      "default": "left"
-    },
     "press_action": {
       "type": "string",
       "title": "What pressing a thread handle does",
@@ -46,16 +34,6 @@
         "cite"
       ],
       "default": "command"
-    },
-    "status_style": {
-      "type": "string",
-      "title": "How a thread status is shown",
-      "description": "glyph puts a one-character mark in a column before each handle: ● open, ⧗ waiting, ○ parked, ✓ closed. prefix writes the status before the text of a thread that is not open, such as \"(parked)\".",
-      "options": [
-        "glyph",
-        "prefix"
-      ],
-      "default": "glyph"
     },
     "max_lines": {
       "type": "number",
@@ -68,16 +46,6 @@
       "title": "Use Nerd Font icons",
       "description": "Draw each thread status with an icon from a Nerd Font, in the terminal. Turn it on only if your terminal font is a Nerd Font; otherwise the icons show as empty boxes.",
       "default": false
-    },
-    "record_view": {
-      "type": "string",
-      "title": "What /ot OT7 does",
-      "description": "dialog asks about each named thread in a question dialog showing its text and context, with options to reopen, park, or close it. print writes the thread's full record, history included, into the transcript.",
-      "options": [
-        "dialog",
-        "print"
-      ],
-      "default": "dialog"
     },
     "answer_delivery": {
       "type": "string",

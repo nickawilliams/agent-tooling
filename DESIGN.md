@@ -1439,6 +1439,14 @@ ellipsis, so the `text_overflow` setting was dropped and text always
 wraps. The plugin's own reading of inline marks is kept only to measure
 a line for `max_lines`.
 
+**Fewer settings** (2026-12-04). Three went, each a leftover of trying
+things: `title_position` and the title itself, which was hidden in both
+accounts and whose place in the border took a positioned overlay to
+draw; `status_style`, the `(parked)` prefix that glyphs replaced; and
+`record_view`, since `/ot show` prints the record. Saved values of
+these are no longer read. `press_action` keeps its three modes by
+choice. `max_lines` and `answer_delivery` are still to be decided.
+
 That let the apps share the terminal's rows, and the desktop app took
 four tries, each seen in a screenshot. It centers a row's cells beside
 wrapped text unless they are held to the top. Its type is proportional,
