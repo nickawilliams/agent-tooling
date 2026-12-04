@@ -12,8 +12,6 @@ import {
   commandDraft,
   markdownLine,
   parseAnswer,
-  segments,
-  shown,
   parseVerb,
   askOf,
   movesFor,
@@ -21,8 +19,6 @@ import {
   opFor,
   typedFor,
   hiddenCounts,
-  withinLines,
-  wrappedLines,
   normalized,
   ordered,
   parseFilter,
@@ -495,22 +491,11 @@ test('the last line names only what the rows leave out', () => {
     ],
     1,
   ).registry
-  const open = registry.threads.filter(thread => thread.status === 'open')
-
   // A listed status is never named, even when it is the filter.
-  expect(hiddenCounts(registry, open, ['open'])).toBe('+ 1 parked, 1 closed')
-  // Rows that didn't fit are counted together.
-  expect(hiddenCounts(registry, open.slice(0, 1), ['open'])).toBe(
-    '+ 1 more, 1 parked, 1 closed',
-  )
+  expect(hiddenCounts(registry, ['open'])).toBe('+ 1 parked, 1 closed')
   // Everything on show: no line at all.
   expect(
-    hiddenCounts(registry, registry.threads, [
-      'open',
-      'waiting',
-      'parked',
-      'closed',
-    ]),
+    hiddenCounts(registry, ['open', 'waiting', 'parked', 'closed']),
   ).toBe('')
 })
 
@@ -673,30 +658,6 @@ test(
     await band.unmount()
   },
 )
-
-test('max_lines budgets wrapped lines, never emptying the band', () => {
-  expect(wrappedLines('one two three', 20)).toBe(1)
-  expect(wrappedLines('one two three', 7)).toBe(2)
-  expect(wrappedLines('one two three', 5)).toBe(3)
-  expect(wrappedLines('abcdefghij', 4)).toBe(3)
-
-  const registry = applyOps(
-    emptyRegistry('s', 0),
-    [
-      { action: 'open', text: 'One.' },
-      { action: 'open', text: 'Two.' },
-      { action: 'open', text: 'Three.' },
-    ],
-    1,
-  ).registry
-  const two = () => 2
-
-  expect(withinLines(registry.threads, two, 0).length).toBe(3)
-  expect(withinLines(registry.threads, two, 4).length).toBe(2)
-  expect(withinLines(registry.threads, two, 5).length).toBe(2)
-  // A budget smaller than the first thread still shows it.
-  expect(withinLines(registry.threads, two, 1).length).toBe(1)
-})
 
 test('/ot OT7 prints a record a person can read', () => {
   const registry = applyOps(
@@ -876,57 +837,6 @@ test('handles and then words are an answer to those threads', () => {
   expect(parseAnswer('9 and 13')).toBeUndefined()
   expect(parseAnswer('parked')).toBeUndefined()
   expect(parseAnswer('')).toBeUndefined()
-})
-
-test('links in a thread are read out of its text', () => {
-  expect(segments('See [EX-1](https://example.com/browse/EX-1) and go.')).toEqual([
-    { text: 'See ' },
-    { text: 'EX-1', href: 'https://example.com/browse/EX-1' },
-    { text: ' and go.' },
-  ])
-  // A bare address links to itself, less the sentence's own full stop.
-  expect(segments('Docs at https://example.com/a.')).toEqual([
-    { text: 'Docs at ' },
-    { text: 'https://example.com/a', href: 'https://example.com/a' },
-    { text: '.' },
-  ])
-  // What a Link would refuse is left as the text it was.
-  expect(segments('[x](http://example.com/)')).toEqual([{ text: '[x](http://example.com/)' }])
-  expect(segments('[x](https://me@example.com/)')).toEqual([
-    { text: '[x](https://me@example.com/)' },
-  ])
-  expect(segments('No links here.')).toEqual([{ text: 'No links here.' }])
-  expect(shown('See [EX-1](https://example.com/browse/EX-1).')).toBe('See EX-1.')
-})
-
-test('inline markdown in a thread is read into how its words are set', () => {
-  expect(segments('Run `npm test` on **main** and *wait*.')).toEqual([
-    { text: 'Run ' },
-    { text: 'npm test', code: true },
-    { text: ' on ' },
-    { text: 'main', bold: true },
-    { text: ' and ' },
-    { text: 'wait', italic: true },
-    { text: '.' },
-  ])
-  // Marks nest, and a link's label is read too.
-  expect(segments('**See [`EX-1`](https://example.com/x) now**')).toEqual([
-    { text: 'See ', bold: true },
-    { text: 'EX-1', bold: true, href: 'https://example.com/x', code: true },
-    { text: ' now', bold: true },
-  ])
-  // Underscores and stars inside words, and inside code, are left alone.
-  expect(segments('Set default_sort_order to 2*3*4 in `a_b_c`.')).toEqual([
-    { text: 'Set default_sort_order to 2*3*4 in ' },
-    { text: 'a_b_c', code: true },
-    { text: '.' },
-  ])
-  expect(segments('~~old~~ _new_')).toEqual([
-    { text: 'old', strike: true },
-    { text: ' ' },
-    { text: 'new', italic: true },
-  ])
-  expect(shown('Run `npm test` on **main**.')).toBe('Run npm test on main.')
 })
 
 test('a thread goes to the Markdown element as one line of running text', () => {

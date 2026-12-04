@@ -34,10 +34,10 @@ naming a non-default filter in the band's title, was dropped on
       `title_position` removed along with the band's title, `status_style`
       removed (glyphs always), `record_view` removed (replaced by
       `/ot show`), and `text_overflow` earlier. `press_action` keeps all
-      three modes, by choice. Still to decide: `max_lines` (removing it
-      also removes the plugin's own Markdown reading, which only its
-      line estimate uses) and `answer_delivery` (OT24). The remaining
-      names stay as they are.
+      three modes, by choice. `max_lines` removed too, and with it the
+      plugin's own Markdown reading, which only its line estimate used.
+      Still to decide: `answer_delivery` (OT24). The remaining names
+      stay as they are.
 
 - [x] **5. Make a wrong invocation helpful.** An unknown first word
       lists the verbs and the filters. `/ot 9, 13 some text` was the

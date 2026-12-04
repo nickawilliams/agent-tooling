@@ -1445,7 +1445,10 @@ accounts and whose place in the border took a positioned overlay to
 draw; `status_style`, the `(parked)` prefix that glyphs replaced; and
 `record_view`, since `/ot show` prints the record. Saved values of
 these are no longer read. `press_action` keeps its three modes by
-choice. `max_lines` and `answer_delivery` are still to be decided.
+choice. `max_lines` went the same day: the height is the engine's to
+scroll, as its default of 0 already had it, and with it went the
+plugin's own reading of inline Markdown, which only the line estimate
+still used. `answer_delivery` is still to be decided.
 
 That let the apps share the terminal's rows, and the desktop app took
 four tries, each seen in a screenshot. It centers a row's cells beside

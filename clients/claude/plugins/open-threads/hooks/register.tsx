@@ -17,7 +17,6 @@ import {
   detailsOf,
   fitted,
   markdownLine,
-  shown,
   ASK_CHIP,
   commandDraft,
   LEAVE_LABEL,
@@ -29,8 +28,6 @@ import {
   typedFor,
   NERD_GLYPH,
   STATUS_GLYPH,
-  withinLines,
-  wrappedLines,
   emptyRegistry,
   handleWidth,
   hiddenCounts,
@@ -289,9 +286,6 @@ export const register: Register = (on, options) => {
   const defaultFilter: readonly ThreadStatus[] =
     parseFilter(String(options.default_filter ?? '')) ?? ['open']
   const defaultSort: Sort = options.default_sort === 'id' ? 'id' : 'status'
-  // The `max_lines` setting: the most lines of threads the band draws, with
-  // the rest counted on its last line. 0 leaves the height to the engine.
-  const maxLines = Math.max(0, Math.floor(Number(options.max_lines ?? 0)) || 0)
   // The `nerd_font` setting: the status marks come from a Nerd Font. Only a
   // terminal draws in the person's own font, so an app keeps the plain marks.
   const hasNerdFont = options.nerd_font === true
@@ -745,9 +739,8 @@ export const register: Register = (on, options) => {
       />
     )
 
-    // One row per listed thread, up to the `max_lines` budget when one is
-    // set. Without one, a band taller than its slot is the engine's to
-    // scroll.
+    // One row per listed thread. A band taller than its slot is the
+    // engine's to scroll.
     const isGrid = e.surface === 'terminal'
     const sorted = ordered(listed, await read($, rowSort))
     const gutter = handleWidth(sorted)
@@ -759,15 +752,10 @@ export const register: Register = (on, options) => {
       GLYPH_COLUMNS -
       COLUMN_GAP
     const glyphOf = hasNerdFont && isGrid ? NERD_GLYPH : STATUS_GLYPH
-    const rows = withinLines(
-      sorted,
-      thread => (isGrid ? wrappedLines(shown(thread.text), room) : 1),
-      maxLines,
-    )
-    // Under the rows, one line counts the threads not on show, by status:
-    // those the filter leaves out and those that didn't fit. It starts in
-    // the text column, under the thread texts.
-    const unseen = hiddenCounts(registry, rows, filter)
+    const rows = sorted
+    // Under the rows, one line counts the threads the filter leaves out, by
+    // status. It starts in the text column, under the thread texts.
+    const unseen = hiddenCounts(registry, filter)
     const handleColor = (thread: Thread): string | undefined =>
       thread.status === 'open'
         ? HANDLE_COLOR

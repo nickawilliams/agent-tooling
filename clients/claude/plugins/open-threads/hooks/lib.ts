@@ -629,118 +629,6 @@ export const handleWidth = (threads: readonly Thread[]): number =>
   threads.reduce((most, thread) => Math.max(most, handle(thread.n).length), 0)
 
 /**
- * A run of a thread's text as the band draws it: its words, and how they
- * are set. A run with an `href` is a link.
- */
-export type Segment = {
-  text: string
-  href?: string
-  bold?: true
-  italic?: true
-  strike?: true
-  code?: true
-}
-
-/**
- * A URL as a `Link` will take it, or nothing. The engine refuses the whole
- * tree a bad `href` is in, which would blank the band, so anything it
- * wouldn't take is drawn as plain text instead: only `https:` (or
- * `http://localhost`), printable ASCII, no user part, at most 2048 long.
- */
-const linkable = (raw: string): string | undefined => {
-  try {
-    const url = new URL(raw)
-    const isWeb =
-      url.protocol === 'https:' ||
-      (url.protocol === 'http:' && url.hostname === 'localhost')
-
-    return isWeb &&
-      url.username === '' &&
-      url.href.length <= 2048 &&
-      /^[\x21-\x7e]+$/.test(url.href) &&
-      !url.href.includes('@')
-      ? url.href
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
-type Style = Omit<Segment, 'text'>
-
-// The inline Markdown a thread's one line can hold, leftmost match first:
-// a code span, a link, a bare address, bold, struck-through, italic. An
-// underscore or a lone star sets words only at a word's edge, so
-// `snake_case_name` and `2*3*4` are left alone.
-const INLINE = new RegExp(
-  [
-    '`([^`\\n]+)`',
-    '\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)',
-    '(https?:\\/\\/[^\\s<>()\\]]+)',
-    '\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*',
-    '(?<![A-Za-z0-9_])__(?=\\S)(.+?)(?<=\\S)__(?![A-Za-z0-9_])',
-    '~~(?=\\S)(.+?)(?<=\\S)~~',
-    '(?<![A-Za-z0-9*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![A-Za-z0-9*])',
-    '(?<![A-Za-z0-9_])_(?=\\S)([^_\\n]+?)(?<=\\S)_(?![A-Za-z0-9_])',
-  ].join('|'),
-  'g',
-)
-
-const runsOf = (text: string, style: Style): Segment[] => {
-  const runs: Segment[] = []
-  const plain = (words: string): void => {
-    if (words !== '') runs.push({ text: words, ...style })
-  }
-  let at = 0
-
-  for (const match of text.matchAll(INLINE)) {
-    const start = match.index ?? 0
-    const [whole, code, label, target, bare, starred, underlined, struck, slanted, leaned] =
-      match
-
-    plain(text.slice(at, start))
-
-    if (code !== undefined) {
-      runs.push({ text: code, ...style, code: true })
-    } else if (label !== undefined) {
-      const href = linkable(target!)
-
-      // A link the engine wouldn't take stays as it was written.
-      if (href === undefined) plain(whole)
-      else runs.push(...runsOf(label, { ...style, href }))
-    } else if (bare !== undefined) {
-      // Punctuation closing the sentence is not part of the address.
-      const url = bare.replace(/[.,;:!?'"]+$/, '')
-      const href = linkable(url)
-
-      if (href === undefined) plain(url)
-      else runs.push({ text: url, ...style, href })
-      plain(bare.slice(url.length))
-    } else if (starred !== undefined || underlined !== undefined) {
-      runs.push(...runsOf((starred ?? underlined)!, { ...style, bold: true }))
-    } else if (struck !== undefined) {
-      runs.push(...runsOf(struck, { ...style, strike: true }))
-    } else {
-      runs.push(...runsOf((slanted ?? leaned)!, { ...style, italic: true }))
-    }
-
-    at = start + whole.length
-  }
-
-  plain(text.slice(at))
-
-  return runs
-}
-
-/**
- * A thread's text as runs, its inline Markdown read: `**bold**`, `*italic*`,
- * `~~struck~~`, a code span, a link `[label](url)` as its label, and a bare
- * address linking to itself. The band draws text, not Markdown, and a
- * thread is one line, so the inline marks are all there is to read.
- */
-export const segments = (text: string): Segment[] => runsOf(text, {})
-
-/**
  * A thread's line as the engine's Markdown element should be given it. A
  * thread is one line of running text, so an opening that Markdown would
  * read as a heading, a quote, or a list item is escaped to stay the text it
@@ -752,92 +640,28 @@ export const markdownLine = (text: string): string =>
     .replace(/^(#{1,6}(?=\s|$)|>|[-+*](?=\s))/, '\\$1')
     .replace(/^(\d+)([.)])(?=\s)/, '$1\\$2')
 
-/** A thread's text as the band shows it, its Markdown marks left out. */
-export const shown = (text: string): string =>
-  segments(text)
-    .map(run => run.text)
-    .join('')
-
 /** A text cut to a width, its end marked when anything was left out. */
 export const fitted = (text: string, columns: number): string =>
   text.length <= columns ? text : `${text.slice(0, Math.max(1, columns - 1))}…`
 
 /**
  * What the rows leave out, as one line: `+ 3 parked, 9 closed`. A status the
- * filter lists is never named: its threads are the rows. If some of those
- * rows didn't fit, they are counted together as `more`. Empty when nothing
+ * filter lists is never named: its threads are the rows. Empty when nothing
  * is left out.
  */
 export const hiddenCounts = (
   registry: Registry,
-  shown: readonly Thread[],
   filter: readonly ThreadStatus[],
 ): string => {
-  const listed = filter.reduce(
-    (count, status) => count + byStatus(registry, status).length,
-    0,
-  )
-  const overflow = listed - shown.length
-  const counts = [
-    overflow > 0 ? `${overflow} more` : '',
-    ...STATUSES.filter(status => !filter.includes(status)).map(status => {
+  const counts = STATUSES.filter(status => !filter.includes(status))
+    .map(status => {
       const count = byStatus(registry, status).length
 
       return count > 0 ? `${count} ${status}` : ''
-    }),
-  ].filter(count => count !== '')
+    })
+    .filter(count => count !== '')
 
   return counts.length === 0 ? '' : `+ ${counts.join(', ')}`
-}
-
-/**
- * How many lines a text takes when wrapped at word breaks to a width. It is
- * an estimate of what the terminal will draw, close enough to budget rows.
- */
-export const wrappedLines = (text: string, columns: number): number => {
-  const width = Math.max(1, columns)
-  let lines = 1
-  let used = 0
-
-  for (const word of text.split(/\s+/).filter(part => part !== '')) {
-    // A word longer than the row is broken across rows of its own.
-    const length = word.length
-    const needed = used === 0 ? length : used + 1 + length
-
-    if (needed <= width) {
-      used = needed
-    } else {
-      lines += used === 0 ? 0 : 1
-      lines += Math.ceil(length / width) - 1
-      used = length % width || width
-    }
-  }
-
-  return lines
-}
-
-/**
- * The threads that fit a budget of lines, from the top, given how many lines
- * each takes. A budget of 0 is no limit. The first thread always shows, so a
- * small budget never empties the band.
- */
-export const withinLines = (
-  threads: readonly Thread[],
-  linesOf: (thread: Thread) => number,
-  budget: number,
-): readonly Thread[] => {
-  if (budget <= 0) return threads
-
-  let used = 0
-  const kept: Thread[] = []
-
-  for (const thread of threads) {
-    used += linesOf(thread)
-    if (kept.length > 0 && used > budget) break
-    kept.push(thread)
-  }
-
-  return kept
 }
 
 /** How the band orders its rows: grouped by status, or by handle number. */

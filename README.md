@@ -161,8 +161,8 @@ make a press write an `OT7: ` answer line or a comma-joined citation
 instead.
 
 Settings (`/config`) cover the default filter and sort, whether the
-marks are Nerd Font icons, a cap on the band's lines, how an answer
-typed in the dialog is delivered, and what a press does. The plugin replaced the "Open Threads" section of the global
+marks are Nerd Font icons, how an answer typed in the dialog is
+delivered, and what a press does. The plugin replaced the "Open Threads" section of the global
 instructions on 2026-12-01. A session that was already running picks it
 up on `/reload-plugins`. Check the plugin with `claude plugin validate`
 and `claude plugin test` on its folder.
