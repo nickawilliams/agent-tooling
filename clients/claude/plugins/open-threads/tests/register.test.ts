@@ -10,6 +10,7 @@ import {
   fitted,
   card,
   commandDraft,
+  parseHandles,
   markdownLine,
   parseAnswer,
   parseVerb,
@@ -291,7 +292,7 @@ test('the band lists the open threads on every surface', async ($, on) => {
       filled.length = 0
       await band.press({ key: 'band-1' })
       // The default press builds the command that asks about the thread.
-      expect(filled).toEqual(['replace:/ot OT1'])
+      expect(filled).toEqual(['replace:/ot OT1 '])
     }
 
     await band.unmount()
@@ -762,10 +763,19 @@ test('the thread dialog offers the moves a status allows and applies the answer'
 })
 
 test('command mode builds an /ot command from the handles pressed', () => {
-  expect(commandDraft('', 7)?.text).toBe('/ot OT7')
-  expect(commandDraft('/ot OT7', 9)?.text).toBe('/ot OT7, OT9')
-  expect(commandDraft('/ot 7, OT9', 7)?.text).toBe('/ot OT7, OT9')
-  expect(commandDraft('/ot', 7)?.text).toBe('/ot OT7')
+  // Each draft ends in a space, so an answer can be typed straight after.
+  expect(commandDraft('', 7)?.text).toBe('/ot OT7 ')
+  expect(commandDraft('/ot OT7', 9)?.text).toBe('/ot OT7, OT9 ')
+  expect(commandDraft('/ot 7, OT9', 7)?.text).toBe('/ot OT7, OT9 ')
+  expect(commandDraft('/ot', 7)?.text).toBe('/ot OT7 ')
+  // That space doesn't get in the way of the next press, or of the command.
+  const pressed = [7, 9, 13, 9].reduce(
+    (draft, n) => commandDraft(draft, n)?.text ?? draft,
+    '',
+  )
+  expect(pressed).toBe('/ot OT7, OT9, OT13 ')
+  expect(commandDraft(pressed, 13)?.cursor).toBe(pressed.length)
+  expect(parseHandles(pressed.slice(3))).toEqual([7, 9, 13])
   // A filter word or the person's own draft is not ours to rewrite.
   expect(commandDraft('/ot all', 7)).toBeUndefined()
   expect(commandDraft('half a thought', 7)).toBeUndefined()

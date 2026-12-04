@@ -875,7 +875,9 @@ export const commandDraft = (
 
   if (named === undefined) return undefined
 
-  const text = `/ot ${[...new Set([...named, n])].map(handle).join(', ')}`
+  // The space at the end lets an answer be typed straight after the
+  // handles. The next press trims it before adding its own.
+  const text = `/ot ${[...new Set([...named, n])].map(handle).join(', ')} `
 
   return { text, cursor: text.length }
 }
