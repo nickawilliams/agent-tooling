@@ -1374,7 +1374,8 @@ a state word is a view; `reset` restores the defaults; `close`, `park`,
 as the reason; `debug` replaces `status`. The verbs are imperative and
 the filters are states, so `close` and `closed` no longer collide.
 `some` became `active`, the old word still read. The rest of the review
-is in the plugin's `TODO.md`.
+is in the notes that follow; its list, `TODO.md`, was deleted once done
+(2026-12-04) and is in the git history.
 
 **One word: status** (2026-12-02). The code, the tool's field, and most
 settings said "state" while the sort and everyday speech said "status".
