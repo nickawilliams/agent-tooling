@@ -1469,7 +1469,9 @@ model only as a prompt, so it had to be put in the box and sent a second
 time to count as the person's; an answer to the model's own question
 comes back as theirs. The cost is a turn each time, and the request
 waits behind a turn in flight. The moves that need no model stay as
-verbs (`/ot close 7`), and `/ot 7 <words>` still answers in words.
+verbs (`/ot close 7`), and `/ot 7 <words>` still answers in words. A
+fourth `press_action`, `ask`, sends the same request on a press, with
+no command typed before it; that is enough to be asked a question.
 
 That let the apps share the terminal's rows, and the desktop app took
 four tries, each seen in a screenshot. It centers a row's cells beside

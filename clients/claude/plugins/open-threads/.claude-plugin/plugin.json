@@ -27,9 +27,10 @@
     "press_action": {
       "type": "string",
       "title": "What pressing a thread handle does",
-      "description": "command builds an /ot command for the handles pressed, such as \"/ot OT7, OT9\", for you to run. answer starts a new line in the prompt, such as \"OT7: \", with the cursor after it, one line per handle pressed. cite writes the handle at the cursor and joins handles pressed in a row with commas, such as \"OT7, OT9\".",
+      "description": "command builds an /ot command for the handles pressed, such as \"/ot OT7, OT9 \", for you to run or add words to. ask has Claude ask you about that thread in a question dialog straight away. answer starts a new line in the prompt, such as \"OT7: \", with the cursor after it, one line per handle pressed. cite writes the handle at the cursor and joins handles pressed in a row with commas, such as \"OT7, OT9\".",
       "options": [
         "command",
+        "ask",
         "answer",
         "cite"
       ],

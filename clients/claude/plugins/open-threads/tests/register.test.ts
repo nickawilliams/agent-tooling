@@ -708,6 +708,47 @@ test(
   },
 )
 
+test(
+  'press_action ask sends the request and leaves the draft alone',
+  { options: { press_action: 'ask' } },
+  async ($, on) => {
+    const sent: string[] = []
+    const filled: string[] = []
+    on('prompt.submit', (_, e) => {
+      sent.push(e.text)
+
+      return { text: e.text }
+    })
+    on('ui.toast', () => ({ value: undefined }))
+    on('prompt.fill', (_, e) => {
+      filled.push(e.text)
+
+      return { isFilled: true }
+    })
+    const stored = applyOps(
+      emptyRegistry('session-p', 0),
+      [{ action: 'open', text: 'Merge now or wait?' }],
+      1,
+    ).registry
+    mock.store(on, { 'registry:session-p': stored })
+    const clock = mock.clock(on, { now: 2_000 })
+    on('session.id', () => ({ value: 'session-p' }))
+    on('tool.register', () => ({ value: { tool: TOOL } }))
+    on('command.register', () => ({ value: { command: 'ot' } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await band.press({ key: 'band-1' })
+    // The request goes once the press has returned.
+    await clock.advance(1)
+    expect(sent).toEqual(['Ask me about OT1.'])
+    expect(filled).toEqual([])
+    await band.unmount()
+  },
+)
+
 test('handles alone ask the model to ask about those threads', () => {
   expect(askRequest([7])).toBe('Ask me about OT7.')
   expect(askRequest([7, 9, 13])).toBe('Ask me about OT7, OT9, OT13.')

@@ -85,17 +85,33 @@ const OLD_PANE = 'open-threads'
 //   leaves the caret there, so each press sets up the next answer.
 // - `cite` writes the handle at the cursor, as if typed, and joins handles
 //   pressed one after another with commas.
+// - `ask` writes nothing: it sends the model the request `/ot OT7` sends, to
+//   ask about that thread, and leaves the draft as it is. The request is
+//   recorded as the plugin's, with no command typed before it, which is
+//   enough to be asked a question: the answer is the person's own.
 //
 // It doesn't print the thread's record. A plugin can't answer a command it
 // runs itself (`$.command.run` reaches every plugin's hooks but the
 // caller's), so a press could never be the real `/ot OT7`.
-type PressAction = 'answer' | 'cite' | 'command'
+type PressAction = 'answer' | 'ask' | 'cite' | 'command'
 
 const press = async (
   $: Dollar,
   n: number,
   action: PressAction,
 ): Promise<void> => {
+  if (action === 'ask') {
+    // Sent once the press has returned: a prompt submitted from inside a
+    // hook waits on the turn that hook holds, as the command's found.
+    $.clock.after(0, () => {
+      void $.prompt.submit({ text: askRequest([n]) }).catch(() => {
+        $.ui.toast(`Couldn't send the request. Type /ot ${handle(n)} instead.`)
+      })
+    })
+
+    return
+  }
+
   const box = await $.prompt.read().catch(() => ({ text: '', cursor: 0 }))
 
   if (action === 'command') {
@@ -284,7 +300,9 @@ export const register: Register = (on, options) => {
   const hasNerdFont = options.nerd_font === true
   // The `press_action` setting: what pressing a handle writes.
   const pressAction: PressAction =
-    options.press_action === 'cite' || options.press_action === 'answer'
+    options.press_action === 'cite' ||
+    options.press_action === 'answer' ||
+    options.press_action === 'ask'
       ? options.press_action
       : 'command'
 
