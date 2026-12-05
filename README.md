@@ -156,9 +156,9 @@ Handles alone, `/ot OT7` or `/ot OT3, OT4 and OT65`, have the model
 ask about those threads in Claude Code's question dialog: a tab per
 thread, four to a dialog, each offering the answers its thread calls
 for. The model then acts on the answers in the same turn. Pressing a
-handle in the band builds that command, `/ot OT7, OT9`; settings can
-make a press ask about the thread straight away, or write an `OT7: `
-answer line or a comma-joined citation instead.
+handle in the band asks about that thread straight away; settings can
+make a press build the command instead, `/ot OT7, OT9`, or write an
+`OT7: ` answer line or a comma-joined citation.
 
 Settings (`/config`) cover the default filter and sort, whether the
 marks are Nerd Font icons, and what a press does. The plugin replaced the "Open Threads" section of the global

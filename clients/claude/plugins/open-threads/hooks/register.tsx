@@ -298,13 +298,14 @@ export const register: Register = (on, options) => {
   // The `nerd_font` setting: the status marks come from a Nerd Font. Only a
   // terminal draws in the person's own font, so an app keeps the plain marks.
   const hasNerdFont = options.nerd_font === true
-  // The `press_action` setting: what pressing a handle writes.
+  // The `press_action` setting: what pressing a handle does. Unset, a press
+  // has the model ask about the thread.
   const pressAction: PressAction =
     options.press_action === 'cite' ||
     options.press_action === 'answer' ||
-    options.press_action === 'ask'
+    options.press_action === 'command'
       ? options.press_action
-      : 'command'
+      : 'ask'
 
   // Which statuses the band lists, and in what order. `/ot` sets both for the
   // session; whichever it leaves out goes back to its default.

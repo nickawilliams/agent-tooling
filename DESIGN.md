@@ -1471,7 +1471,8 @@ comes back as theirs. The cost is a turn each time, and the request
 waits behind a turn in flight. The moves that need no model stay as
 verbs (`/ot close 7`), and `/ot 7 <words>` still answers in words. A
 fourth `press_action`, `ask`, sends the same request on a press, with
-no command typed before it; that is enough to be asked a question.
+no command typed before it; that is enough to be asked a question. It
+is the default.
 
 That let the apps share the terminal's rows, and the desktop app took
 four tries, each seen in a screenshot. It centers a row's cells beside

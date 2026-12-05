@@ -230,7 +230,10 @@ const BAND = {
   },
 } as const
 
-test('the band lists the open threads on every surface', async ($, on) => {
+test(
+  'the band lists the open threads on every surface',
+  { options: { press_action: 'command' } },
+  async ($, on) => {
   const filled: string[] = []
   on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
   on('prompt.fill', (_, e) => {
@@ -287,7 +290,7 @@ test('the band lists the open threads on every surface', async ($, on) => {
     if (surface === 'terminal') {
       filled.length = 0
       await band.press({ key: 'band-1' })
-      // The default press builds the command that asks about the thread.
+      // In command mode a press builds the command that asks about the thread.
       expect(filled).toEqual(['replace:/ot OT1 '])
     }
 
@@ -709,8 +712,8 @@ test(
 )
 
 test(
-  'press_action ask sends the request and leaves the draft alone',
-  { options: { press_action: 'ask' } },
+  'a press asks about the thread by default and leaves the draft alone',
+  {},
   async ($, on) => {
     const sent: string[] = []
     const filled: string[] = []
