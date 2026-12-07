@@ -665,7 +665,19 @@ export const register: Register = (on, options) => {
         <Text color={color} dimColor={e.props.isRunning}>
           ⏺
         </Text>
-        <Text color={color}>{rowSummary(e.props)}</Text>
+        <Text color={color}>
+          {rowSummary(e.props)
+            .split('`')
+            .map((part, index) =>
+              index % 2 === 1 ? (
+                <Text key={index} bold color={HANDLE_COLOR}>
+                  {part}
+                </Text>
+              ) : (
+                part
+              ),
+            )}
+        </Text>
       </Box>
     )
   })

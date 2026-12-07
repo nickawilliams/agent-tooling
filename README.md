@@ -134,8 +134,8 @@ plugins doing that, as an Enterprise account does. The model writes no
 list of threads in its replies: when a turn changes a thread the reply
 doesn't mention, the plugin adds one line saying so.
 
-In the transcript a change draws as one line, `Open Threads: updated OT5, OT9, closed
-OT13`, in place of the tool call's arguments and the register it hands
+In the transcript a change draws as one line, `Open Threads: OT5 and OT9 updated,
+OT13 closed`, in place of the tool call's arguments and the register it hands
 back; ctrl+o shows the call in full.
 
 A band above the prompt is the one view of the register: in the

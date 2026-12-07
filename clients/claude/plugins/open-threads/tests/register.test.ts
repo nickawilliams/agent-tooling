@@ -867,6 +867,6 @@ test('the tool row says what changed, or names the ops while it runs', () => {
         'Updated OT18.\nClosed OT13.\nUpdated OT15.\nOT9 is waiting.\nOT7: close needs a reason.\n\n<open-threads-register>\n…',
     }),
   ).toBe(
-    'Open Threads: updated OT18, OT15, closed OT13, set waiting OT9 · OT7: close needs a reason.',
+    'Open Threads: `OT18` and `OT15` updated, `OT13` closed, `OT9` set to waiting · OT7: close needs a reason.',
   )
 })

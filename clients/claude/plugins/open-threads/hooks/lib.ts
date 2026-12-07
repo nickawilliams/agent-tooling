@@ -848,7 +848,7 @@ export const rowSummary = (row: {
     for (const line of head.split('\n')) {
       const done = /^(Opened|Imported|Updated|Closed|Parked|Reopened) (OT\d+)/.exec(line)
       const waiting = /^(OT\d+) is waiting/.exec(line)
-      const verb = done?.[1]?.toLowerCase() ?? (waiting ? 'set waiting' : undefined)
+      const verb = done?.[1]?.toLowerCase() ?? (waiting ? 'set to waiting' : undefined)
       const named = done?.[2] ?? waiting?.[1]
 
       if (verb === undefined || named === undefined) {
@@ -858,7 +858,15 @@ export const rowSummary = (row: {
       }
     }
 
-    const changes = [...byVerb].map(([verb, handles]) => `${verb} ${handles.join(', ')}`)
+    // Handles are in backticks, which the row draws as the band draws them.
+    const listed = (handles: string[]): string => {
+      const marked = handles.map(named => `\`${named}\``)
+
+      return marked.length < 3
+        ? marked.join(' and ')
+        : `${marked.slice(0, -1).join(', ')}, and ${marked[marked.length - 1]}`
+    }
+    const changes = [...byVerb].map(([verb, handles]) => `${listed(handles)} ${verb}`)
 
     return `Open Threads: ${[changes.join(', '), ...others].filter(part => part !== '').join(' · ')}`
   }
