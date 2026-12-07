@@ -392,6 +392,30 @@ them alone: one added in the dialog survived two writing applies
 whole config, so one left out of the request is deleted, and a hand-set
 variable survives only because `apply` reads it and sends it back.
 
+Network secrets, as the claude.ai dialog handles them on a personal
+(Max) account, captured 2026-12-07. `cloud-env` doesn't use these yet.
+
+- Three records under `/v1/code/agent-proxy`, all reachable with the
+  same token and headers as the environment routes. A **profile**
+  (`capp_…`, listed by `GET /v1/code/agent-proxy-profiles?include_bindings=true`)
+  is bound to one environment by a `KIND_ENVIRONMENT` scope. A
+  **credential** (`apc_…`) holds the secret. A **rule** (`apr_…`) allows
+  the host and injects the credential.
+- List: `GET /v1/code/agent-proxy/credentials` and `…/rules`. A
+  credential comes back with its id, `display_name`, `host_constraint`,
+  `spec_type`, and header names, never the value.
+- Add: `POST …/credentials` with `{credential: {agent_proxy_profile_id,
+  display_name, host_constraint, spec: {type, headers: [{name,
+  secret_value: {inline}}]}}}`, then `POST …/rules` with a rule whose
+  `mutations` name the new credential.
+- Delete: `DELETE …/rules/<id>`, then `DELETE …/credentials/<id>`.
+- Not captured: how the profile and its binding are created for an
+  environment's first secret, and replacing a secret in place.
+- The Enterprise account answers 403 on all three routes ("requires the
+  code:agent-proxy:get permission"), and its dialog offers a different,
+  smaller form (Token, or Username and password). It must use other
+  routes, not yet seen.
+
 Open:
 
 - **Secret variables.** Where each account keeps values that can't be
