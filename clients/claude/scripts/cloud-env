@@ -1,31 +1,58 @@
 #!/usr/bin/env bash
 
 #?/name     cloud-env — Sync Claude Code cloud environments with their definitions
-#?/version  0.1.0
-#?/synopsis cloud-env {list|diff <name>|apply [--create] <name>|import [--force] <name>}
+#?/version  0.2.0
+#?/synopsis cloud-env {list|diff|apply|import} [flags] [name]
 #?/description
  # A definition is a directory named after the environment, holding
- # `environment.yaml` (description and network settings), `setup` (the
- # setup script), and `env` (variables, .env format). Each file is
- # optional. Definitions are looked up in
- # <config_dir>/cloud-environments/ and then in this repo's
- # clients/claude/cloud-environments/; an operand with a slash is taken
- # as a directory.
+ # `environment.yaml` and, optionally, `setup` (the setup script).
+ # Definitions are looked up in <config_dir>/cloud-environments/ and
+ # then in this repo's clients/claude/cloud-environments/; an operand
+ # with a slash is taken as a directory.
+ #
+ # environment.yaml:
+ #
+ #   description: What the environment is for
+ #   network:                  # merged over the live network settings
+ #     allowed_hosts: ["*"]
+ #     allow_default_hosts: true
+ #   variables:
+ #     NODE_ENV: production
+ #     API_KEY: op://$CLOUD_ENV_VAULT/service/api-key
+ #     SET_BY_HAND:            # no value: keep whatever is set live
+ #   network_secrets:
+ #     - host: api.example.com
+ #       type: bearer          # the default, and the only type so far
+ #       header: Authorization # default
+ #       prefix: Bearer        # default
+ #       value: op://$CLOUD_ENV_VAULT/example/token
+ #     - host: by-hand.example.com   # no value: managed in the dialog
+ #
+ # A value starting with `op://` is a 1Password secret reference,
+ # resolved with one `op inject` call when it is needed. Variables in a
+ # reference come from the shell, so a definition names no vault or
+ # account of its own.
  #
  # Nothing is stored locally. The account is the one the active config
  # dir is signed in to ($CLAUDE_CONFIG_DIR, or ~/.claude), and a
  # definition's live environment is the active one with the same name
- # as its directory. So one definition can be applied to any account,
- # and renaming a directory points it at a different environment.
+ # as its directory.
  #
- # `apply` overlays the definition on the live config and writes only
- # when something differs. Variables set on the environment but absent
- # from `env` are kept, so values that must stay out of the repo can be
- # set by hand. Network secrets, sharing, and archiving are not covered.
+ # What `apply` does with a variable or a network secret:
  #
- # The API is undocumented: the routes are the ones the Claude Code CLI
- # and claude.ai use, found on 2026-12-07 against CLI 2.1.332. Expect to
- # fix this script when they move. Needs curl, jq, and yq (mikefarah).
+ #   listed with a value, missing live   created
+ #   listed with a value, present live   a variable is updated when it
+ #                                       differs; a secret is left alone
+ #                                       unless --rotate names it, since
+ #                                       its value can't be read back
+ #   listed without a value              never written or removed; a
+ #                                       warning when it is missing live
+ #   live but not listed                 reported; removed with --prune
+ #
+ # Sharing and archiving are not covered. The API is undocumented: the
+ # routes are the ones the Claude Code CLI and claude.ai use, found on
+ # 2026-12-07 against CLI 2.1.332. Expect to fix this script when they
+ # move. Needs curl, jq, and yq (mikefarah); op for secret references.
  ##
 
 source module
@@ -38,6 +65,7 @@ readonly DEFS_DIR="cloud-environments"
 
 readonly API_URL="https://api.anthropic.com"
 readonly API_ROUTE="/v1/environment_providers"
+readonly SECRETS_ROUTE="/v1/code/agent-proxy/environment-credentials"
 readonly API_BETA="ccr-byoc-2025-07-29"
 readonly API_VERSION="2023-06-01"
 readonly KEYCHAIN_SERVICE="Claude Code-credentials"
@@ -73,6 +101,16 @@ readonly VIEW_FILTER='{
  ##
 cloud-env::_err() {
   echo "cloud-env: ERROR: $*" >&2
+}
+
+#@/private
+ # Log a warning to STDERR.
+ #
+ # @operand <message...>   Warning text
+ # @stderr                 Warning
+ ##
+cloud-env::_warn() {
+  echo "cloud-env: warning: $*" >&2
 }
 
 #@/private
@@ -182,10 +220,11 @@ cloud-env::_token() {
 }
 
 #@/private
- # Call the environments API.
+ # Call the API.
  #
- # The headers go to curl on stdin, so the token never appears in a
- # process's arguments or in a file.
+ # The headers reach curl on file descriptor 3 and the body on stdin,
+ # so neither the token nor a secret in the body appears in a process's
+ # arguments.
  #
  # @operand <method>       HTTP method
  # @operand <path>         Path below the API host
@@ -198,7 +237,7 @@ cloud-env::_token() {
  ##
 cloud-env::_api() {
   local method="$1" path="$2"
-  local token org body="" response status
+  local token org headers body="" response status
   local -a args
 
   token="$(cloud-env::_token)" || return 1
@@ -207,21 +246,23 @@ cloud-env::_api() {
     cloud-env::_err "the account file names no organization"
     return 1
   fi
+  printf -v headers '%s\n' \
+    "Authorization: Bearer ${token}" \
+    "x-organization-uuid: ${org}" \
+    "Content-Type: application/json" \
+    "anthropic-version: ${API_VERSION}" \
+    "anthropic-beta: ${API_BETA}"
 
-  args=(-sS -X "${method}" -H @- -w '\n%{http_code}')
-  if [[ "${method}" == "POST" ]]; then
-    body="$(cat)"
-    args+=(--data-binary "${body}")
+  args=(-sS -X "${method}" -H @/dev/fd/3 -w '\n%{http_code}')
+  case "${method}" in
+    POST) body="$(cat)" ;;
+    DELETE) body='{}' ;;
+  esac
+  if [[ -n "${body}" ]]; then
+    args+=(--data-binary @-)
   fi
-  response="$(
-    printf '%s\n' \
-      "Authorization: Bearer ${token}" \
-      "x-organization-uuid: ${org}" \
-      "Content-Type: application/json" \
-      "anthropic-version: ${API_VERSION}" \
-      "anthropic-beta: ${API_BETA}" \
-      | curl "${args[@]}" "${API_URL}${path}"
-  )" || {
+  response="$(curl "${args[@]}" "${API_URL}${path}" \
+    3<<< "${headers}" <<< "${body}")" || {
     cloud-env::_err "request failed: ${method} ${path}"
     return 1
   }
@@ -229,7 +270,7 @@ cloud-env::_api() {
   status="${response##*$'\n'}"
   response="${response%$'\n'*}"
   if [[ "${status}" != 2* ]]; then
-    cloud-env::_err "${method} ${path} returned HTTP ${status}:" \
+    cloud-env::_err "${method} ${path%%\?*} returned HTTP ${status}:" \
       "$(jq -r '.error.message // .' <<< "${response}" 2> /dev/null \
         || printf '%s' "${response:0:300}")"
     return 1
@@ -271,8 +312,8 @@ cloud-env::_environments() {
   while true; do
     query="?limit=100${after:+&after_id=${after}}"
     page="$(cloud-env::_api GET "${API_ROUTE}${query}")" || return 1
-    all="$(jq -c --argjson page "${page}" \
-      '. + ($page.environments // [])' <<< "${all}")"
+    all="$(jq -c -s '.[0] + (.[1].environments // [])' \
+      <(printf '%s' "${all}") <(printf '%s' "${page}"))"
     after="$(jq -r \
       'if .has_more == true then .last_id // empty else empty end' \
       <<< "${page}")"
@@ -312,6 +353,29 @@ cloud-env::_resolve() {
 }
 
 #@/private
+ # Print an environment's network secrets, without their values.
+ #
+ # @operand <id>           Environment id
+ # @stdout                 JSON array of {id, host, type, headers}
+ # @stderr                 API errors
+ #
+ # @exit    0              Printed
+ # @exit    1              The API call failed
+ ##
+cloud-env::_secrets() {
+  local response
+
+  response="$(cloud-env::_api GET \
+    "${SECRETS_ROUTE}?environment_id=$1")" || return 1
+  jq -c '[.data[]? | {
+      id: .credential.id,
+      host: (.credential.host_constraint[0] // .credential.display_name),
+      type: .credential.spec_type,
+      headers: (.header_names // [])
+    }]' <<< "${response}"
+}
+
+#@/private
  # Print the directory of a definition.
  #
  # @operand <name|dir>     Definition name, or a path containing a slash
@@ -345,94 +409,178 @@ cloud-env::_definition() {
 }
 
 #@/private
- # Turn a .env file into a JSON object.
- #
- # One KEY=value per line. Blank lines and `#` lines are skipped, a
- # leading `export` is dropped, a value may be wrapped in one pair of
- # quotes, and an unquoted value ends at ` #`. Values spanning lines
- # are not supported.
- #
- # @operand <file>         .env file
- # @stdout                 JSON object
- # @stderr                 The first line that doesn't parse
- #
- # @exit    0              Printed
- # @exit    1              A line doesn't parse
- ##
-cloud-env::_dotenv() {
-  local file="$1"
-  local json='{}' line key value number=0
-  local assign='^([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
-  local double='^"(.*)"[[:space:]]*(#.*)?$'
-  local single="^'(.*)'[[:space:]]*(#.*)?\$"
-
-  while IFS= read -r line || [[ -n "${line}" ]]; do
-    (( number += 1 ))
-    line="${line#"${line%%[![:space:]]*}"}"
-    [[ -z "${line}" || "${line}" == \#* ]] && continue
-    line="${line#export }"
-    if [[ ! "${line}" =~ ${assign} ]]; then
-      cloud-env::_err "${file}:${number}: not a KEY=value line"
-      return 1
-    fi
-    key="${BASH_REMATCH[1]}"
-    value="${BASH_REMATCH[2]}"
-    if [[ "${value}" =~ ${double} || "${value}" =~ ${single} ]]; then
-      value="${BASH_REMATCH[1]}"
-    elif [[ "${value}" == \"* || "${value}" == \'* ]]; then
-      cloud-env::_err "${file}:${number}: values spanning lines" \
-        "are not supported"
-      return 1
-    else
-      value="${value%%[[:space:]]#*}"
-      value="${value%"${value##*[![:space:]]}"}"
-    fi
-    json="$(jq -c --arg key "${key}" --arg value "${value}" \
-      '.[$key] = $value' <<< "${json}")"
-  done < "${file}"
-  printf '%s\n' "${json}"
-}
-
-#@/private
  # Print what a definition asks for, as one JSON object.
  #
  # `description` and `network` are null when environment.yaml leaves
  # them out, meaning the live value stands. `init_script` is null when
- # there is no `setup` file, meaning no setup script.
+ # there is no `setup` file, meaning no setup script. A variable or a
+ # secret's value is null when listed without one. Secret references
+ # are still references here.
  #
  # @operand <dir>             Definition directory
- # @reads   environment.yaml  Description and network settings
+ # @reads   environment.yaml  Settings, variables, and network secrets
  # @reads   setup             Setup script
- # @reads   env               Variables
- # @stdout                    {description, network, init_script, environment}
- # @stderr                    Parse errors
+ # @stdout                    {description, network, init_script,
+ #                            variables, secrets}
+ # @stderr                    What is wrong with the definition
  #
  # @exit    0                 Printed
- # @exit    1                 A file doesn't parse
+ # @exit    1                 The definition is not valid
  ##
 cloud-env::_desired() {
   local dir="$1"
-  local settings='{}' script='null' variables='{}'
+  local settings='{}' script='null' problem
 
+  if [[ -e "${dir}/env" ]]; then
+    cloud-env::_err "${dir}/env is no longer read; move its variables" \
+      "under \`variables:\` in environment.yaml"
+    return 1
+  fi
   if [[ -f "${dir}/environment.yaml" ]]; then
     settings="$(yq -o=json '. // {}' "${dir}/environment.yaml")" || {
       cloud-env::_err "cannot parse ${dir}/environment.yaml"
       return 1
     }
   fi
+  problem="$(jq -r '
+    def known: ["description", "network", "variables", "network_secrets"];
+    def kinds: ["bearer"];
+    (keys - known | map("unknown key: \(.)")[]),
+    (if (.variables // {} | type) != "object"
+     then "variables must be a map of names to values" else empty end),
+    (if (.network_secrets // [] | type) != "array"
+     then "network_secrets must be a list"
+     else (.network_secrets // [])[]
+       | if type != "object" or (.host | type) != "string"
+         then "every network secret needs a host"
+         elif (.type // "bearer") as $t | kinds | index($t) | not
+         then "network secret \(.host): type \(.type) is not supported"
+           + " yet (only: \(kinds | join(", ")))"
+         else empty end
+     end),
+    ((.network_secrets // []) | map(.host?) | group_by(.)[]
+      | select(length > 1) | "network secret \(.[0]) is listed twice")
+    ' <<< "${settings}")"
+  if [[ -n "${problem}" ]]; then
+    while IFS= read -r problem; do
+      cloud-env::_err "${dir}/environment.yaml: ${problem}"
+    done <<< "${problem}"
+    return 1
+  fi
+
   if [[ -f "${dir}/setup" ]]; then
     script="$(jq -Rs 'sub("\n+$"; "")' "${dir}/setup")"
   fi
-  if [[ -f "${dir}/env" ]]; then
-    variables="$(cloud-env::_dotenv "${dir}/env")" || return 1
+  jq -s '.[0] as $s | {
+      description: ($s.description // null),
+      network: ($s.network // null),
+      init_script: .[1],
+      variables: (($s.variables // {})
+        | map_values(if . == null then null else tostring end)),
+      secrets: [($s.network_secrets // [])[] | {
+          host,
+          type: (.type // "bearer"),
+          header: (.header // "Authorization"),
+          prefix: (.prefix // "Bearer"),
+          value: (if .value == null then null else .value | tostring end)
+        }]
+    }' <(printf '%s' "${settings}") <(printf '%s' "${script}")
+}
+
+#@/private
+ # Resolve 1Password secret references.
+ #
+ # All of them go through one `op inject` call, so there is one
+ # 1Password prompt at most. A reference with whitespace is wrapped in
+ # the enclosed `{{ }}` form.
+ #
+ # @operand <refs>         JSON array of references
+ # @stdout                 JSON object, reference to value
+ # @stderr                 Error when op is missing or a reference fails
+ #
+ # @exit    0              Every reference resolved
+ # @exit    1              op is missing, or a reference didn't resolve
+ ##
+cloud-env::_resolve_refs() {
+  local refs="$1"
+  local separator template output
+
+  if [[ "$(jq 'length' <<< "${refs}")" == 0 ]]; then
+    echo '{}'
+    return 0
   fi
-  jq -n --argjson settings "${settings}" --argjson script "${script}" \
-    --argjson variables "${variables}" '{
-      description: ($settings.description // null),
-      network: ($settings.network // null),
-      init_script: $script,
-      environment: $variables
-    }'
+  if ! command -v op > /dev/null; then
+    cloud-env::_err "the definition has secret references, but the" \
+      "1Password CLI (op) is not installed"
+    return 1
+  fi
+  separator="@@cloud-env-${RANDOM}${RANDOM}${RANDOM}@@"
+  template="$(jq -r --arg sep "${separator}" '
+    map(if test("\\s") then "{{ \(.) }}" else . end)
+    | join("\n\($sep)\n")' <<< "${refs}")"
+  output="$(printf '%s\n' "${template}" | op inject)" || {
+    cloud-env::_err "op inject could not resolve the secret references"
+    return 1
+  }
+  jq -n --arg sep "${separator}" \
+    --slurpfile refs <(printf '%s' "${refs}") \
+    --rawfile out <(printf '%s' "${output}") '
+      ($out | split("\n\($sep)\n")) as $values
+      | if ($values | length) != ($refs[0] | length)
+          or any($values[]; startswith("op://"))
+        then error("unresolved")
+        else [$refs[0], $values] | transpose
+          | map({key: .[0], value: .[1]}) | from_entries
+        end' 2> /dev/null || {
+    cloud-env::_err "op inject returned something unexpected;" \
+      "no secret was written"
+    return 1
+  }
+}
+
+#@/private
+ # Work out what a definition means for a live environment.
+ #
+ # @operand <want>         Output of cloud-env::_desired
+ # @operand <live>         The environment as the API returned it
+ # @operand <secrets>      Output of cloud-env::_secrets
+ # @operand <flags>        {prune, rotate_all, rotate: [hosts]}
+ # @stdout                 JSON: the references to resolve, and for
+ #                         variables and secrets what to set, keep,
+ #                         remove, and warn about
+ ##
+cloud-env::_plan() {
+  jq -n \
+    --slurpfile want <(printf '%s' "$1") \
+    --slurpfile live <(printf '%s' "$2") \
+    --slurpfile secrets <(printf '%s' "$3") \
+    --slurpfile flags <(printf '%s' "$4") '
+      def is_ref: type == "string" and startswith("op://");
+      $want[0] as $want | $flags[0] as $flags
+      | ($live[0].config.environment // {}) as $current
+      | ($secrets[0] | map({key: .host, value: .}) | from_entries) as $have
+      | ($want.secrets | map(.host)) as $hosts
+      | {
+          var_missing: [$want.variables | to_entries[]
+            | .key as $k
+            | select(.value == null and ($current | has($k) | not))
+            | .key],
+          var_unlisted: ($current | keys - ($want.variables | keys)),
+          sec_create: [$want.secrets[] | .host as $h
+            | select(.value != null and ($have | has($h) | not))],
+          sec_rotate: [$want.secrets[] | .host as $h
+            | select(.value != null and ($have | has($h)))
+            | select($flags.rotate_all or ($flags.rotate | index($h)))],
+          sec_missing: [$want.secrets[] | .host as $h
+            | select(.value == null and ($have | has($h) | not))
+            | .host],
+          sec_unlisted: [$secrets[0][]
+            | select(.host as $h | $hosts | index($h) | not)],
+          rotate_unknown: ($flags.rotate - $hosts)
+        }
+      | .refs = ([($want.variables[] | select(is_ref)),
+          (.sec_create[], .sec_rotate[] | .value | select(is_ref))]
+          | unique)'
 }
 
 #@/private
@@ -443,27 +591,43 @@ cloud-env::_desired() {
  # the server works it out again.
  #
  # @operand <live>         The environment as the API returned it
- # @operand <desired>      Output of cloud-env::_desired
+ # @operand <want>         Output of cloud-env::_desired
+ # @operand <resolved>     Output of cloud-env::_resolve_refs
+ # @operand <prune>        true to drop variables the definition omits
  # @stdout                 {name, description, config}
  ##
 cloud-env::_body() {
-  jq -n --argjson live "$1" --argjson want "$2" '
-    ($live.config.network_config // {}) as $network
-    | ($network + ($want.network // {})) as $merged
-    | {
-        name: $live.name,
-        description: ($want.description // $live.description // ""),
-        config: ($live.config
-          | .init_script = $want.init_script
-          | .environment = ((.environment // {}) + $want.environment)
-          | .network_config = (
-              if ($merged | del(.network_access))
-                == ($network | del(.network_access))
-              then $network
-              else ($merged | del(.network_access))
-              end
-            ))
-      }'
+  jq -n --argjson prune "$4" \
+    --slurpfile live <(printf '%s' "$1") \
+    --slurpfile want <(printf '%s' "$2") \
+    --slurpfile resolved <(printf '%s' "$3") '
+      $live[0] as $live | $want[0] as $want
+      | ($live.config.network_config // {}) as $network
+      | ($network + ($want.network // {})) as $merged
+      | ($want.variables | keys) as $listed
+      | ($want.variables | with_entries(select(.value != null))
+          | map_values(if startswith("op://")
+              then $resolved[0][.] else . end)) as $set
+      | {
+          name: $live.name,
+          description: ($want.description // $live.description // ""),
+          config: ($live.config
+            | .init_script = $want.init_script
+            | .environment = (
+                (.environment // {}
+                  | if $prune
+                    then with_entries(select(.key as $k
+                      | $listed | index($k)))
+                    else . end)
+                + $set)
+            | .network_config = (
+                if ($merged | del(.network_access))
+                  == ($network | del(.network_access))
+                then $network
+                else ($merged | del(.network_access))
+                end
+              ))
+        }'
 }
 
 #@/private
@@ -473,51 +637,228 @@ cloud-env::_body() {
  #
  # @operand <live>         The environment as the API returned it
  # @operand <body>         Output of cloud-env::_body
- # @operand <desired>      Output of cloud-env::_desired
  # @stdout                 The differences, or nothing
  #
  # @exit    0              No differences
  # @exit    1              Differences were printed
  ##
 cloud-env::_changes() {
-  local live="$1" body="$2" want="$3"
   local old new
 
-  old="$(jq -S "${VIEW_FILTER}" <<< "${live}")"
-  new="$(jq -S "${VIEW_FILTER}" <<< "${body}")"
-
-  jq -r -n --argjson old "${old}" --argjson new "${new}" \
-    --argjson want "${want}" '
-      ($want.environment | keys) as $managed
-      | ($old.environment | keys) - $managed
-      | if length > 0
-        then "variables kept, not in the definition: \(join(", "))"
-        else empty
-        end'
+  old="$(jq -S "${VIEW_FILTER}" <<< "$1")"
+  new="$(jq -S "${VIEW_FILTER}" <<< "$2")"
   [[ "${old}" != "${new}" ]] || return 0
 
-  jq -r -n --argjson old "${old}" --argjson new "${new}" '
-    (if $old.description != $new.description
-     then "description: \($old.description | tojson)"
-       + " -> \($new.description | tojson)"
-     else empty end),
-    ($new.environment | to_entries[]
-      | select($old.environment[.key] != .value)
-      | if $old.environment | has(.key)
-        then "variable changed: \(.key)"
-        else "variable added: \(.key)"
-        end),
-    (if $old.network != $new.network
-     then "network: \($old.network | tojson)",
-       "      -> \($new.network | tojson)"
-     else empty end),
-    (if $old.init_script != $new.init_script
-     then "setup script:"
-     else empty end)'
+  jq -r -n \
+    --slurpfile old <(printf '%s' "${old}") \
+    --slurpfile new <(printf '%s' "${new}") '
+      $old[0] as $old | $new[0] as $new
+      | (if $old.description != $new.description
+         then "description: \($old.description | tojson)"
+           + " -> \($new.description | tojson)"
+         else empty end),
+        ($new.environment | to_entries[] | .key as $k
+          | select($old.environment[$k] != .value)
+          | if $old.environment | has($k)
+            then "variable to change: \($k)"
+            else "variable to add: \($k)"
+            end),
+        ($old.environment | keys - ($new.environment | keys)
+          | map("variable to remove: \(.)")[]),
+        (if $old.network != $new.network
+         then "network: \($old.network | tojson)",
+           "      -> \($new.network | tojson)"
+         else empty end),
+        (if $old.init_script != $new.init_script
+         then "setup script:"
+         else empty end)'
   diff -u --label live --label definition \
     <(jq -r '.init_script // empty' <<< "${old}") \
     <(jq -r '.init_script // empty' <<< "${new}") || true
   return 1
+}
+
+#@/private
+ # Add or replace one network secret.
+ #
+ # The dialog sends the prefix with a trailing space, so one is added
+ # when the prefix has none.
+ #
+ # @operand <id>           Environment id
+ # @operand <secret>       {host, type, header, prefix, value} from the plan
+ # @operand <resolved>     Output of cloud-env::_resolve_refs
+ # @stderr                 API errors
+ #
+ # @exit    0              Written
+ # @exit    1              The API call failed
+ ##
+cloud-env::_write_secret() {
+  jq -n --arg id "$1" \
+    --slurpfile secret <(printf '%s' "$2") \
+    --slurpfile resolved <(printf '%s' "$3") '
+      $secret[0] as $s
+      | {
+          environment_id: $id,
+          host: $s.host,
+          bearer: {
+            header_name: $s.header,
+            prefix: ($s.prefix
+              | if . == "" or test("\\s$") then . else . + " " end),
+            value: ($s.value
+              | if startswith("op://") then $resolved[0][.] else . end)
+          }
+        }' \
+    | cloud-env::_api POST "${SECRETS_ROUTE}" > /dev/null
+}
+
+#@/private
+ # Compare a definition with its live environment, and apply it.
+ #
+ # @operand <mode>         diff or apply
+ # @operand [args...]      Flags and the definition, as the commands take
+ # @stdout                 What differs, or what was done
+ # @stderr                 The account, warnings, and errors
+ #
+ # @exit    0              In sync (diff), or applied (apply)
+ # @exit    1              Differences (diff), or a step failed
+ ##
+cloud-env::_sync() {
+  local mode="$1"
+  shift
+  local create=0 prune=false rotate_all=false ref=""
+  local -a rotate=()
+  local dir name id want live secrets flags plan resolved body after
+  local pending=0 line secret
+
+  while (( $# > 0 )); do
+    case "$1" in
+      --create) create=1 ;;
+      --prune) prune=true ;;
+      --rotate) rotate_all=true ;;
+      --rotate=*) rotate+=("${1#--rotate=}") ;;
+      -*)
+        cloud-env::_err "unknown flag: $1"
+        return 1
+        ;;
+      *) ref="$1" ;;
+    esac
+    shift
+  done
+  if [[ -z "${ref}" ]]; then
+    cloud-env::_err "usage: cloud-env ${mode} [--prune] [--rotate[=host]]" \
+      "<name>"
+    return 1
+  fi
+
+  dir="$(cloud-env::_definition "${ref}")" || return 1
+  name="$(basename "${dir}")"
+  want="$(cloud-env::_desired "${dir}")" || return 1
+  cloud-env::_banner || return 1
+  id="$(cloud-env::_resolve "${name}")" || return 1
+
+  if [[ -z "${id}" ]]; then
+    if [[ "${mode}" == "diff" ]]; then
+      echo "${name}: no such environment; apply --create would make it"
+      return 1
+    fi
+    if (( ! create )); then
+      cloud-env::_err "no environment is named ${name};" \
+        "pass --create to make one"
+      return 1
+    fi
+    live="$(jq -n --arg name "${name}" \
+      --argjson config "${CREATE_DEFAULTS}" \
+      '{name: $name, description: "", config: $config}')"
+    secrets='[]'
+  else
+    live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+    secrets="$(cloud-env::_secrets "${id}")" || return 1
+  fi
+
+  flags="$(jq -n --argjson prune "${prune}" \
+    --argjson rotate_all "${rotate_all}" \
+    '{prune: $prune, rotate_all: $rotate_all, rotate: $ARGS.positional}' \
+    --args "${rotate[@]+"${rotate[@]}"}")"
+  plan="$(cloud-env::_plan "${want}" "${live}" "${secrets}" "${flags}")"
+
+  line="$(jq -r '.rotate_unknown | join(", ")' <<< "${plan}")"
+  if [[ -n "${line}" ]]; then
+    cloud-env::_err "--rotate names a host the definition doesn't list:" \
+      "${line}"
+    return 1
+  fi
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && cloud-env::_warn "${line}"
+  done < <(jq -r '
+    (.var_missing[] | "variable \(.) is listed without a value"
+      + " but is not set on the environment"),
+    (.sec_missing[] | "network secret \(.) is listed without a value"
+      + " but is not on the environment")' <<< "${plan}")
+
+  resolved="$(cloud-env::_resolve_refs "$(jq -c '.refs' <<< "${plan}")")" \
+    || return 1
+  body="$(cloud-env::_body "${live}" "${want}" "${resolved}" "${prune}")"
+
+  if [[ -z "${id}" ]]; then
+    after="$(jq '. + {kind: "anthropic_cloud"}' <<< "${body}" \
+      | cloud-env::_api POST "${API_ROUTE}/cloud/create")" || return 1
+    id="$(jq -r '.environment_id' <<< "${after}")"
+    echo "${name}: created ${id}"
+  else
+    cloud-env::_changes "${live}" "${body}" || pending=1
+  fi
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
+    echo "${line}"
+    [[ "${line}" == *"not listed"* ]] || pending=1
+  done < <(jq -r --argjson prune "${prune}" '
+    (.sec_create[] | "network secret to add: \(.host)"),
+    (.sec_rotate[] | "network secret to rewrite: \(.host)"),
+    (.sec_unlisted[] | if $prune
+      then "network secret to delete: \(.host)"
+      else "network secret not listed: \(.host) (--prune deletes it)"
+      end),
+    (if $prune then empty else .var_unlisted[]
+      | "variable not listed: \(.) (--prune removes it)" end)' \
+    <<< "${plan}")
+
+  if [[ "${mode}" == "diff" ]]; then
+    if (( pending )); then
+      return 1
+    fi
+    echo "${name} (${id}): up to date"
+    return 0
+  fi
+  if (( ! pending )); then
+    echo "${name} (${id}): up to date"
+    return 0
+  fi
+
+  if [[ "$(jq -S "${VIEW_FILTER}" <<< "${live}")" \
+      != "$(jq -S "${VIEW_FILTER}" <<< "${body}")" ]]; then
+    cloud-env::_api POST "${API_ROUTE}/${id}" <<< "${body}" > /dev/null \
+      || return 1
+    after="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+    if [[ "$(jq -S "${VIEW_FILTER}" <<< "${after}")" \
+        != "$(jq -S "${VIEW_FILTER}" <<< "${body}")" ]]; then
+      cloud-env::_err "${name} was written but reads back differently;" \
+        "run cloud-env diff ${ref}"
+      return 1
+    fi
+  fi
+  while IFS= read -r secret; do
+    [[ -n "${secret}" ]] || continue
+    cloud-env::_write_secret "${id}" "${secret}" "${resolved}" || return 1
+  done < <(jq -c '.sec_create[], .sec_rotate[]' <<< "${plan}")
+  if [[ "${prune}" == true ]]; then
+    while IFS= read -r secret; do
+      [[ -n "${secret}" ]] || continue
+      cloud-env::_api DELETE \
+        "${SECRETS_ROUTE}/${secret}?environment_id=${id}" > /dev/null \
+        || return 1
+    done < <(jq -r '.sec_unlisted[].id' <<< "${plan}")
+  fi
+  echo "${name} (${id}): applied"
 }
 
 #@/command/list
@@ -546,128 +887,60 @@ cloud-env::list() {
 #@/command/diff
  # Show what applying a definition would change, writing nothing.
  #
- # @operand <name|dir>     Definition name, or a path containing a slash
+ # Takes apply's --prune and --rotate to preview what they would do.
+ # Resolves the secret references of variables, to compare them.
  #
- # @stdout                 The differences
- # @stderr                 The account, and errors
+ # @flag    --prune            Preview removing what isn't listed
+ # @flag    --rotate           Preview rewriting every listed secret
+ # @option  --rotate=<host>    Preview rewriting one secret
+ # @operand <name|dir>         Definition name, or a path with a slash
  #
- # @exit    0              The live environment matches
- # @exit    1              It differs, doesn't exist, or a step failed
+ # @stdout                     The differences
+ # @stderr                     The account, warnings, and errors
+ #
+ # @exit    0                  The live environment matches
+ # @exit    1                  It differs, doesn't exist, or a step failed
  ##
 cloud-env::diff() {
-  local dir name id live want body
-
-  if (( $# != 1 )); then
-    cloud-env::_err "usage: cloud-env diff <name>"
-    return 1
-  fi
-  dir="$(cloud-env::_definition "$1")" || return 1
-  name="$(basename "${dir}")"
-  want="$(cloud-env::_desired "${dir}")" || return 1
-  cloud-env::_banner || return 1
-  id="$(cloud-env::_resolve "${name}")" || return 1
-  if [[ -z "${id}" ]]; then
-    echo "${name}: no such environment; apply --create would make it"
-    return 1
-  fi
-  live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
-  body="$(cloud-env::_body "${live}" "${want}")"
-  if cloud-env::_changes "${live}" "${body}" "${want}"; then
-    echo "${name} (${id}): up to date"
-  else
-    return 1
-  fi
+  cloud-env::_sync diff "$@"
 }
 
 #@/command/apply
  # Make the live environment match a definition.
  #
  # Reads the live config, lays the definition over it, and writes only
- # when that changes something, then reads it back to confirm.
+ # what differs, then reads the config back to confirm.
  #
- # @flag    --create       Create the environment when none has the name
- # @operand <name|dir>     Definition name, or a path containing a slash
+ # @flag    --create           Create the environment when none has the name
+ # @flag    --prune            Remove variables and delete network secrets
+ #                             the definition doesn't list
+ # @flag    --rotate           Rewrite every listed network secret
+ # @option  --rotate=<host>    Rewrite one network secret; repeatable
+ # @operand <name|dir>         Definition name, or a path with a slash
  #
- # @stdout                 The changes made
- # @stderr                 The account, and errors
+ # @stdout                     The changes made
+ # @stderr                     The account, warnings, and errors
  #
- # @exit    0              The live environment matches
- # @exit    1              A step failed, or the read-back differs
+ # @exit    0                  The live environment matches
+ # @exit    1                  A step failed, or the read-back differs
  ##
 cloud-env::apply() {
-  local create=0 ref=""
-  local dir name id live want body after
-
-  while (( $# > 0 )); do
-    case "$1" in
-      --create) create=1 ;;
-      -*)
-        cloud-env::_err "unknown flag: $1"
-        return 1
-        ;;
-      *) ref="$1" ;;
-    esac
-    shift
-  done
-  if [[ -z "${ref}" ]]; then
-    cloud-env::_err "usage: cloud-env apply [--create] <name>"
-    return 1
-  fi
-
-  dir="$(cloud-env::_definition "${ref}")" || return 1
-  name="$(basename "${dir}")"
-  want="$(cloud-env::_desired "${dir}")" || return 1
-  cloud-env::_banner || return 1
-  id="$(cloud-env::_resolve "${name}")" || return 1
-
-  if [[ -z "${id}" ]]; then
-    if (( ! create )); then
-      cloud-env::_err "no environment is named ${name};" \
-        "pass --create to make one"
-      return 1
-    fi
-    live="$(jq -n --arg name "${name}" \
-      --argjson config "${CREATE_DEFAULTS}" \
-      '{name: $name, description: "", config: $config}')"
-    body="$(cloud-env::_body "${live}" "${want}" \
-      | jq '. + {kind: "anthropic_cloud"}')"
-    after="$(cloud-env::_api POST "${API_ROUTE}/cloud/create" \
-      <<< "${body}")" || return 1
-    echo "${name}: created $(jq -r '.environment_id' <<< "${after}")"
-    return 0
-  fi
-
-  live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
-  body="$(cloud-env::_body "${live}" "${want}")"
-  if cloud-env::_changes "${live}" "${body}" "${want}"; then
-    echo "${name} (${id}): up to date"
-    return 0
-  fi
-
-  cloud-env::_api POST "${API_ROUTE}/${id}" <<< "${body}" > /dev/null \
-    || return 1
-  after="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
-  if [[ "$(jq -S "${VIEW_FILTER}" <<< "${after}")" \
-      != "$(jq -S "${VIEW_FILTER}" <<< "${body}")" ]]; then
-    cloud-env::_err "${name} was written but reads back differently;" \
-      "run cloud-env diff ${ref}"
-    return 1
-  fi
-  echo "${name} (${id}): applied"
+  cloud-env::_sync apply "$@"
 }
 
 #@/command/import
  # Write a definition from a live environment.
  #
- # Variable names are written to `env` as comments, without their
- # values, so nothing from the account lands in the repo unreviewed.
+ # Variables and network secrets are written without values, which
+ # marks them as managed by hand: nothing from the account lands in the
+ # repo, and an apply leaves them as they are until a value or a secret
+ # reference is filled in.
  #
  # @flag    --force           Overwrite an existing definition's files
  # @operand <name>            Environment name
  #
- # @writes  environment.yaml  Description and network settings
+ # @writes  environment.yaml  Settings, variable names, secret hosts
  # @writes  setup             Setup script, when the environment has one
- # @writes  env               Variable names, when it has any
  #
  # @stdout                    The directory written
  # @stderr                    The account, and errors
@@ -677,7 +950,7 @@ cloud-env::apply() {
  ##
 cloud-env::import() {
   local force=0 name=""
-  local dir id live file
+  local dir id live secrets file
 
   while (( $# > 0 )); do
     case "$1" in
@@ -702,11 +975,12 @@ cloud-env::import() {
     return 1
   fi
   live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+  secrets="$(cloud-env::_secrets "${id}")" || return 1
 
   dir="$(cloud-env::_definition "${name}" 2> /dev/null)" \
     || dir="${CLIENT_SRC}/${DEFS_DIR}/${name}"
   if (( ! force )); then
-    for file in environment.yaml setup env; do
+    for file in environment.yaml setup; do
       if [[ -e "${dir}/${file}" ]]; then
         cloud-env::_err "${dir}/${file} exists; pass --force to overwrite"
         return 1
@@ -715,24 +989,22 @@ cloud-env::import() {
   fi
   mkdir -p "${dir}"
 
-  jq '{
-      description: (.description // ""),
-      network: ((.config.network_config // {})
+  jq -s '.[0] as $live | {
+      description: ($live.description // ""),
+      network: (($live.config.network_config // {})
         | {allowed_hosts, allow_default_hosts})
-    }' <<< "${live}" | yq -P -o=yaml > "${dir}/environment.yaml"
+    }
+    + (($live.config.environment // {}) | map_values(null)
+      | if length > 0 then {variables: .} else {} end)
+    + (.[1] | map({host, type} + (if .headers[0] and .type == "bearer"
+        then {header: .headers[0]} else {} end))
+      | if length > 0 then {network_secrets: .} else {} end)' \
+    <(printf '%s' "${live}") <(printf '%s' "${secrets}") \
+    | yq -P -o=yaml > "${dir}/environment.yaml"
   if [[ "$(jq -r '.config.init_script // empty | length' \
       <<< "${live}")" -gt 0 ]]; then
     jq -r '.config.init_script' <<< "${live}" > "${dir}/setup"
     chmod +x "${dir}/setup"
-  fi
-  if [[ "$(jq -r '.config.environment // {} | length' \
-      <<< "${live}")" -gt 0 ]]; then
-    {
-      echo "# Set on ${name} when imported. Values are not copied:"
-      echo "# a variable left commented keeps whatever the live"
-      echo "# environment has."
-      jq -r '.config.environment | keys[] | "# \(.)="' <<< "${live}"
-    } > "${dir}/env"
   fi
   echo "${dir}"
 }
@@ -747,8 +1019,8 @@ cloud-env::import() {
 cloud-env() {
   cat >&2 << 'USAGE'
 Usage: cloud-env list
-       cloud-env diff <name>
-       cloud-env apply [--create] <name>
+       cloud-env diff  [--prune] [--rotate[=<host>]] <name>
+       cloud-env apply [--create] [--prune] [--rotate[=<host>]] <name>
        cloud-env import [--force] <name>
 USAGE
   return 1

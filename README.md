@@ -171,9 +171,9 @@ and `claude plugin test` on its folder.
 
 Each directory under `clients/claude/cloud-environments/` defines one
 Claude Code cloud environment: a `README.md` saying what it is for, an
-`environment.yaml` (description and network settings), a `setup` script,
-and an `env` file of variables. `clients/claude/scripts/cloud-env`
-syncs a definition with the live environment of the same name:
+`environment.yaml`, and a `setup` script.
+`clients/claude/scripts/cloud-env` syncs a definition with the live
+environment of the same name:
 
 ```bash
 cloud-env list                   # live environments and their definitions
@@ -182,19 +182,45 @@ cloud-env apply agent-tooling    # make the live environment match
 cloud-env import <name>          # write a definition from a live one
 ```
 
+```yaml
+description: What the environment is for
+network:
+  allowed_hosts: ["*"]
+  allow_default_hosts: true
+variables:
+  NODE_ENV: production
+  API_KEY: op://$CLOUD_ENV_VAULT/service/api-key
+  SET_BY_HAND:                  # no value: keep what is set live
+network_secrets:
+  - host: api.example.com
+    value: op://$CLOUD_ENV_VAULT/example/token
+  - host: by-hand.example.com   # no value: managed in the web dialog
+```
+
+A value starting with `op://` is a 1Password secret reference, resolved
+with `op inject` when it is needed; set `CLOUD_ENV_VAULT` (or whatever
+variable the reference uses) per account. A network secret is a token
+sent in a header (`header` and `prefix` default to `Authorization` and
+`Bearer`).
+
+`apply` never deletes on its own. A variable or network secret that is
+live but not listed is reported and left alone; `--prune` removes those.
+One listed without a value is treated as managed by hand and never
+touched. A listed secret that already exists is left as it is, since
+its value can't be read back: `--rotate` rewrites them all and
+`--rotate=<host>` rewrites one. `diff` takes the same flags to preview.
+
 It acts on the account the active config dir is signed in to
 (`CLAUDE_CONFIG_DIR`, else `~/.claude`) and prints which one before doing
 anything. Nothing is stored locally: the directory name is the
-environment's name. Variables set on the live environment but not listed
-in `env` are left alone, so secrets can be set by hand in the web dialog.
-A definition that shouldn't be public goes in
+environment's name. A definition that shouldn't be public goes in
 `<config_dir>/cloud-environments/`, which is searched first.
 
 The script uses the undocumented API behind claude.ai/code, so it may
 need fixing when that changes. Creating an environment (`apply
---create`) is untested. Network secrets, sharing, and archiving still
-happen in the web dialog; an apply leaves network secrets as they are.
-Needs `curl`, `jq`, and `yq`.
+--create`) is untested, and secret references have only been run
+against a stand-in for `op`. Sharing and archiving still happen in the
+web dialog. Needs `curl`, `jq`, and `yq`, plus `op` for references.
 
 ## Install
 

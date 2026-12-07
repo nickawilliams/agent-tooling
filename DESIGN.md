@@ -345,9 +345,8 @@ forget between visits. Each one gets a **definition** here, and
 ```
 clients/claude/cloud-environments/<name>/
 ├── README.md          # what it is for, what uses it, what to remember
-├── environment.yaml   # description and network settings
-├── setup              # the setup script
-└── env                # variables, .env format
+├── environment.yaml   # description, network, variables, network secrets
+└── setup              # the setup script
 ```
 
 Every file but the README is optional.
@@ -364,10 +363,33 @@ Every file but the README is optional.
   allowed to differ later. Until then a rename is done in the web
   dialog first, then here.
 - **Apply is an overlay.** `apply` reads the live config, lays the
-  definition over it, writes only when something differs, and reads it
-  back to confirm. Variables set live but absent from `env` are kept.
-  That is the stopgap for secrets, which can't be committed to a public
-  repo: set them by hand and they survive every apply.
+  definition over it, writes only what differs, and reads it back to
+  confirm.
+- **One rule for variables and network secrets** (decided 2026-12-07).
+  With no state, the tool can't tell something made in the dialog from
+  something removed from the definition, so it never deletes by default
+  and the definition can say what is managed by hand:
+
+  | Definition | Live | `apply` |
+  |---|---|---|
+  | Listed with a value | Missing | Creates it |
+  | Listed with a value | Present | Updates a variable that differs; leaves a secret unless `--rotate` names it |
+  | Listed without a value | Either | Never touches it; warns when it is missing |
+  | Not listed | Present | Reports it; removes it only with `--prune` |
+
+  A secret's value can't be read back, which is why rewriting one takes
+  `--rotate`. To drop something, delete its entry and run `apply
+  --prune`; to keep a hand-made one through a prune, list it without a
+  value, which also records that it exists.
+- **Secrets are 1Password references.** A value starting with `op://`
+  is resolved by one `op inject` call when it is needed, so nothing
+  secret sits in a file. A reference names its vault through a shell
+  variable (`op://$CLOUD_ENV_VAULT/item/field`), set per account beside
+  `CLAUDE_CONFIG_DIR`, so the definition stays account-neutral.
+- **Network secrets carry a `type`.** Only `bearer` (a token in a
+  header) is built, on the per-environment route both accounts allow.
+  Any other type stops the run with a message, leaving room for the
+  dialog's other kinds without changing the file's shape.
 - **Private definitions.** `cloud-env` looks in
   `<config_dir>/cloud-environments/` before this repo, so a work-only
   definition stays out of it.
@@ -384,16 +406,16 @@ Every file but the README is optional.
   Neither Anthropic's Terraform provider nor any community one covers
   these environments (checked the same day).
 
-Not covered: network secrets (their values can't be read back), sharing,
-and archiving, none of which appear in the config the API returns.
-Network secrets are stored apart from that config, so `apply` leaves
-them alone: one added in the dialog survived two writing applies
-(tested 2026-12-07). A variable is different. The update replaces the
-whole config, so one left out of the request is deleted, and a hand-set
-variable survives only because `apply` reads it and sends it back.
+Not covered: sharing and archiving. Network secrets are stored apart
+from the environment config, so the config update never disturbs them
+(one added in the dialog survived two writing applies, tested
+2026-12-07). A variable is part of that config, and the update replaces
+all of it: `apply` keeps an unlisted variable only by reading it and
+sending it back.
 
 Network secrets, as the claude.ai dialog handles them on a personal
-(Max) account, captured 2026-12-07. `cloud-env` doesn't use these yet.
+(Max) account, captured 2026-12-07. `cloud-env` uses the simpler route
+described after this list, not these.
 
 - Three records under `/v1/code/agent-proxy`, all reachable with the
   same token and headers as the environment routes. A **profile**
@@ -434,9 +456,9 @@ the one `cloud-env` should build on:
 
 Open:
 
-- **Secret variables.** Where each account keeps values that can't be
-  committed (1Password references, Keychain, or an untracked file), and
-  whether `apply` should resolve them.
+- **Real 1Password use.** Reference resolution is tested against a
+  stand-in for `op`, not the real CLI, and which of the two 1Password
+  accounts a run uses (likely `OP_ACCOUNT`) is unverified.
 - **Per-account variation.** One definition that differs slightly
   between accounts. Likely the overlay rule from
   [Target layout](#target-layout); decide when a case appears.
