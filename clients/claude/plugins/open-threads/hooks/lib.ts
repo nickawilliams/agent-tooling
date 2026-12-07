@@ -819,3 +819,37 @@ export const answerLine = (
 
   return { text, cursor: text.length }
 }
+
+/**
+ * The one line the tool's row shows in the transcript: what the call
+ * changed, taken from the head of its result (the lines above the register
+ * it hands back), or from the ops while it has none.
+ */
+export const rowSummary = (row: {
+  input: unknown
+  output?: unknown
+  isRunning: boolean
+}): string => {
+  const output =
+    typeof row.output === 'string'
+      ? row.output
+      : typeof (row.output as { text?: unknown } | null)?.text === 'string'
+        ? (row.output as { text: string }).text
+        : ''
+  const head = output.split('\n\n')[0]?.trim() ?? ''
+
+  if (!row.isRunning && head !== '' && !head.startsWith('<')) {
+    return `Open Threads: ${head.split('\n').join(' ')}`
+  }
+
+  const ops = (row.input as { ops?: unknown } | null)?.ops
+  const named = (Array.isArray(ops) ? (ops as Op[]) : [])
+    .map(op =>
+      op.handle === undefined
+        ? String(op.action)
+        : `${String(op.action)} ${handle(Number(String(op.handle).replace(/\D/g, '')))}`,
+    )
+    .join(', ')
+
+  return named === '' ? 'Open Threads' : `Open Threads: ${named}`
+}

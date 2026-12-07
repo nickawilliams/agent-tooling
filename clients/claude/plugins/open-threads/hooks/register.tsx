@@ -33,6 +33,7 @@ import {
   parseHandles,
   parseSort,
   registerForModel,
+  rowSummary,
   sessionOf,
 } from './lib'
 import type { Op, Sort } from './lib'
@@ -646,6 +647,37 @@ export const register: Register = (on, options) => {
     return isBandShowing
       ? {}
       : { text: listing(registry, now, filter), isTextDisplayOnly: true }
+  })
+
+  // The tool's own row prints the whole ops list and, beneath it, the whole
+  // register the model was handed back. The band already shows the register,
+  // so the row is one line saying what changed; ctrl+o still shows it all.
+  on('ui.render', { component: 'ToolUse' }, ($, e, next) => {
+    if (e.props.tool !== TOOL || e.props.isExpanded === true) {
+      return next(e)
+    }
+
+    const { Box, Text } = $.ui.resolve(e)
+    const color = e.props.isErrored ? 'error' : undefined
+
+    return (
+      <Box flexDirection="row" gap={1} marginTop={1}>
+        <Text color={color} dimColor={e.props.isRunning}>
+          ⏺
+        </Text>
+        <Text color={color}>{rowSummary(e.props)}</Text>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'ToolResult' }, ($, e, next) => {
+    if (e.props.tool !== TOOL || e.props.isExpanded === true) {
+      return next(e)
+    }
+
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

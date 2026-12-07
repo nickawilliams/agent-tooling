@@ -20,6 +20,7 @@ import {
   ordered,
   parseFilter,
   parseSort,
+  rowSummary,
 } from '../hooks/lib'
 
 const TOOL = 'mcp__open-threads__threads'
@@ -852,4 +853,17 @@ test('a thread goes to the Markdown element as one line of running text', () => 
   expect(markdownLine('- or + for the sign?')).toBe('\\- or + for the sign?')
   expect(markdownLine('1. Pick a database')).toBe('1\\. Pick a database')
   expect(markdownLine('#hashtag and 1.5x are fine')).toBe('#hashtag and 1.5x are fine')
+})
+
+test('the tool row says what changed, or names the ops while it runs', () => {
+  const input = { ops: [{ action: 'update', handle: 'OT5', context: 'x' }, { action: 'open', text: 'y' }] }
+
+  expect(rowSummary({ input, isRunning: true })).toBe('Open Threads: update OT5, open')
+  expect(
+    rowSummary({
+      input,
+      isRunning: false,
+      output: 'Updated OT5.\nOpened OT6 (open).\n\n<open-threads-register>\n…',
+    }),
+  ).toBe('Open Threads: Updated OT5. Opened OT6 (open).')
 })

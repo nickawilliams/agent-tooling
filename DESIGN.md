@@ -1276,6 +1276,12 @@ register itself, which lived only in the last rendered block:
   (reason required), `reopen`, and `import`. The tool assigns numbers, so
   reuse can't happen. It is answered at `tool.call`, ahead of the
   permission check: a prompt per change would defeat it.
+- *The tool's transcript row is one line* (2026-12-07): a `ui.render`
+  hook on `ToolUse` draws `Open Threads: Updated OT5.` from the head of
+  the result, and one on `ToolResult` draws nothing, since the band
+  already shows the register. Both pass when `isExpanded`, so ctrl+o
+  shows the ops and the result whole. The result itself is unchanged:
+  the model still reads the full register back.
 - `prompt.submit` attaches the register to every prompt, which is what
   carries it across compaction. A closed handle the user cites arrives
   with its record.
