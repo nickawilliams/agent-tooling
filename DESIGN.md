@@ -450,6 +450,10 @@ the one `cloud-env` should build on:
   a secret for that host was already there. The form's other type is
   `basic` (username and password), whose body was not captured.
 - Delete: `DELETE …/environment-credentials/<apc id>?environment_id=<id>`.
+  It answers 409 for a secret made with the personal dialog's full form,
+  whose rule is a separate record; `cloud-env` then deletes the rules
+  that use the secret and the secret itself through the lower-level
+  routes (found and tested 2026-12-07).
 - It is keyed by host, one secret per host, with no wildcards or path
   prefixes. The personal form's other types (AWS SigV4, OAuth, and so
   on) need the lower-level routes above.

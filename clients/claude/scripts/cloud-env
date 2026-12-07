@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     cloud-env — Sync Claude Code cloud environments with their definitions
-#?/version  0.3.0
+#?/version  0.3.1
 #?/synopsis cloud-env {list|diff|apply|import} [flags] [name]
 #?/description
  # A definition is a directory named after the environment, holding
@@ -65,7 +65,8 @@ readonly DEFS_DIR="cloud-environments"
 
 readonly API_URL="https://api.anthropic.com"
 readonly API_ROUTE="/v1/environment_providers"
-readonly SECRETS_ROUTE="/v1/code/agent-proxy/environment-credentials"
+readonly PROXY_ROUTE="/v1/code/agent-proxy"
+readonly SECRETS_ROUTE="${PROXY_ROUTE}/environment-credentials"
 readonly API_BETA="ccr-byoc-2025-07-29"
 readonly API_VERSION="2023-06-01"
 readonly KEYCHAIN_SERVICE="Claude Code-credentials"
@@ -716,6 +717,45 @@ cloud-env::_write_secret() {
 }
 
 #@/private
+ # Delete one network secret.
+ #
+ # The per-environment route refuses a secret made with the dialog's
+ # full form, whose allow rule is a separate record. For those, the
+ # rules that use the secret are deleted first and then the secret,
+ # through the lower-level routes, as the dialog does. An account
+ # without access to those routes gets the first refusal as the error.
+ #
+ # @operand <id>           Environment id
+ # @operand <secret>       Secret id (apc_…)
+ # @stderr                 API errors
+ #
+ # @exit    0              Deleted
+ # @exit    1              Both ways failed
+ ##
+cloud-env::_delete_secret() {
+  local id="$1" secret="$2"
+  local refusal rules rule
+
+  if refusal="$(cloud-env::_api DELETE \
+      "${SECRETS_ROUTE}/${secret}?environment_id=${id}" 2>&1 > /dev/null)"; then
+    return 0
+  fi
+  if rules="$(cloud-env::_api GET "${PROXY_ROUTE}/rules" 2> /dev/null)"; then
+    while IFS= read -r rule; do
+      [[ -n "${rule}" ]] || continue
+      cloud-env::_api DELETE "${PROXY_ROUTE}/rules/${rule}" > /dev/null \
+        || return 1
+    done < <(jq -r --arg secret "${secret}" '.data[]?
+      | select(any(.mutations[]?; .kind.credential_id == $secret))
+      | .id' <<< "${rules}")
+    cloud-env::_api DELETE "${PROXY_ROUTE}/credentials/${secret}" \
+      > /dev/null && return 0
+  fi
+  printf '%s\n' "${refusal}" >&2
+  return 1
+}
+
+#@/private
  # Compare a definition with its live environment, and apply it.
  #
  # @operand <mode>         diff or apply
@@ -857,9 +897,7 @@ cloud-env::_sync() {
   if [[ "${prune}" == true ]]; then
     while IFS= read -r secret; do
       [[ -n "${secret}" ]] || continue
-      cloud-env::_api DELETE \
-        "${SECRETS_ROUTE}/${secret}?environment_id=${id}" > /dev/null \
-        || return 1
+      cloud-env::_delete_secret "${id}" "${secret}" || return 1
     done < <(jq -r '.sec_unlisted[].id' <<< "${plan}")
   fi
   echo "${name} (${id}): applied"
