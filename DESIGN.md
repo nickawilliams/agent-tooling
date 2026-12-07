@@ -298,7 +298,7 @@ Two things read this repo, and the layout has to serve both:
     shows, and user settings aren't read at all. What works, tested
     2026-11-04 in three sessions on an Anthropic-hosted environment: a
     custom environment's setup script running
-    `clients/claude/cloud-environments/agent-tooling/setup.sh` (then
+    `clients/claude/cloud-environments/base/setup.sh` (then
     `clients/claude/scripts/cloud-setup`). The script runs as root with
     `HOME=/root`, `claude` on `PATH`, and `CLAUDE_CODE_REMOTE=true`;
     the session runs as the same user, so what the script installs

@@ -1,8 +1,9 @@
-# agent-tooling
+# base
 
-The cloud environment for sessions that should have this repo's plugins:
+My default cloud environment, and the starting point for any other: it
+has this repo's plugins and nothing specific to one project. Used by
 `claude --cloud` runs, sessions started at claude.ai/code, and the
-`pr-automate` routine.
+`pr-automate` routine. Named `agent-tooling` until 2026-12-07.
 
 ## What it sets up
 
@@ -30,6 +31,6 @@ The cloud environment for sessions that should have this repo's plugins:
 Edit the files here, then:
 
 ```bash
-clients/claude/scripts/cloud-env diff agent-tooling
-clients/claude/scripts/cloud-env apply agent-tooling
+clients/claude/scripts/cloud-env diff base
+clients/claude/scripts/cloud-env apply base
 ```

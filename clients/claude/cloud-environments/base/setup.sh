@@ -1,8 +1,8 @@
 #!/bin/bash
 
-#?/name     setup — Setup script for the agent-tooling cloud environment
-#?/version  1.1.0
-#?/synopsis Sent to the environment by `cloud-env apply agent-tooling`
+#?/name     setup.sh — Setup script for the base cloud environment
+#?/version  1.2.0
+#?/synopsis Sent to the environment by `cloud-env apply base`
 #?/description
  # Installs this marketplace and the plugins cloud sessions use, so a
  # session started in the environment has them loaded. Not run on a

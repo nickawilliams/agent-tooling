@@ -182,8 +182,8 @@ environment of the same name:
 
 ```bash
 cloud-env list                   # live environments and their definitions
-cloud-env diff agent-tooling     # what apply would change
-cloud-env apply agent-tooling    # make the live environment match
+cloud-env diff base              # what apply would change
+cloud-env apply base             # make the live environment match
 cloud-env import <name>          # write a definition from a live one
 ```
 
@@ -269,12 +269,12 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
    A config dir opts out of an item with a `.agent-tooling-ignore` file,
    one `kind/name` per line, such as `skills/make-it-so`.
 
-4. For cloud sessions, create the `agent-tooling` cloud environment
+4. For cloud sessions, create the `base` cloud environment
    from its definition, and pick it with `/remote-env` so
    `claude --cloud` uses it:
 
    ```bash
-   clients/claude/scripts/cloud-env apply --create agent-tooling
+   clients/claude/scripts/cloud-env apply --create base
    ```
 
    Its setup script installs the marketplace and the `auto-title`,
