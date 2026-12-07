@@ -27,8 +27,7 @@ cloud-env import <name>           # write a definition from a live one
 Flags for `diff` and `apply`: `--prune` removes variables and network
 secrets the definition doesn't list; `--rotate` rewrites every listed
 network secret and `--rotate=<host>` rewrites one. `apply --create` makes
-the environment when none has the name. `import --to=<dir>` picks where a
-new definition is written.
+the environment when none has the name.
 
 The first line it prints names the account it is acting on, which comes
 from the session's config dir. Repeat that line to the user: a session
@@ -62,11 +61,14 @@ A definition is a directory named after its environment:
 └── setup.sh           # the setup script
 ```
 
-`cloud-env list` prints each definition's directory. They are found, in
-order, in `<config dir>/cloud-environments/` (private to the account),
-in each directory of `$CLOUD_ENV_PATH`, and in this plugin's
-`environments/`. The header of `bin/cloud-env` documents
-`environment.yaml` in full; read it before writing one.
+They all live in `clients/claude/cloud-environments/` in the checkout
+this plugin runs from, which keeps them in version control; `cloud-env
+list` prints each one's directory. The header of `bin/cloud-env`
+documents `environment.yaml` in full; read it before writing one.
+
+That repo is public. A definition's files are not committed for the
+user: after an `import` or an edit, leave the commit to them, and point
+out anything in a setup script or host list that reads as internal.
 
 Things that are easy to get wrong:
 

@@ -298,7 +298,7 @@ Two things read this repo, and the layout has to serve both:
     shows, and user settings aren't read at all. What works, tested
     2026-11-04 in three sessions on an Anthropic-hosted environment: a
     custom environment's setup script running
-    `clients/claude/plugins/cloud-env/environments/base/setup.sh` (then
+    `clients/claude/cloud-environments/base/setup.sh` (then
     `clients/claude/scripts/cloud-setup`). The script runs as root with
     `HOME=/root`, `claude` on `PATH`, and `CLAUDE_CODE_REMOTE=true`;
     the session runs as the same user, so what the script installs
@@ -343,11 +343,14 @@ forget between visits. Each one gets a **definition** here, and the
 `cloud-env` plugin pushes it to the live environment.
 
 ```
-clients/claude/plugins/cloud-env/
-├── bin/cloud-env      # the engine: list, diff, apply, import
-├── skills/cloud-env/  # /cloud-env, a thin layer that runs it
-└── environments/      # the definitions that ship with the plugin
-    └── <name>/
+clients/claude/
+├── cloud-environments/<name>/   # the definitions, one directory each
+│   ├── README.md                #   what it is for, what uses it
+│   ├── environment.yaml         #   description, network, variables, secrets
+│   └── setup.sh                 #   the setup script
+└── plugins/cloud-env/
+    ├── bin/cloud-env            # the engine: list, diff, apply, import
+    └── skills/cloud-env/        # /cloud-env, a thin layer that runs it
 ```
 
 - **A plugin, with the script as the engine** (2026-12-07). The plugin
@@ -358,16 +361,16 @@ clients/claude/plugins/cloud-env/
   deterministic, keep secrets out of the transcript, and run from a
   terminal or a scheduled job without Claude. Being shipped in a
   plugin, the script is plain bash with no `module-sh`.
-- **Definitions ship inside the plugin.** A plugin installed from
-  GitHub is copied to a cache without its sibling directories, so
-  definitions kept elsewhere in the repo would not be found.
-
-```
-environments/<name>/
-├── README.md          # what it is for, what uses it, what to remember
-├── environment.yaml   # description, network, variables, network secrets
-└── setup.sh           # the setup script
-```
+- **One place for definitions, and no more until it is needed**
+  (decided 2026-12-07). The script finds `cloud-environments/` beside
+  the plugins directory, which works because the plugin runs in place
+  from a local checkout. That keeps every definition in version
+  control, the point of the whole thing. A search path, a private
+  directory per account, and definitions bundled in the plugin were
+  each built and removed the same day: they answered needs that hadn't
+  arrived, and the private directory wasn't in version control at all.
+  The same rule as [Client-first](#client-first) applies: build the
+  general shape when a second real case shows what it is.
 
 Every file but the README is optional.
 
@@ -410,11 +413,6 @@ Every file but the README is optional.
   header) is built, on the per-environment route both accounts allow.
   Any other type stops the run with a message, leaving room for the
   dialog's other kinds without changing the file's shape.
-- **Private definitions.** `cloud-env` looks in
-  `<config_dir>/cloud-environments/` first, then in each directory of
-  `CLOUD_ENV_PATH`, then in the plugin's `environments/`. A work-only
-  definition goes in the first, which is also where `import` writes a
-  new one.
 - **The API is undocumented.** Found 2026-12-07 in Claude Code 2.1.332:
   `GET /v1/environment_providers` lists, `GET
   /v1/environment_providers/<id>` returns the config, `POST` to the same
@@ -485,6 +483,15 @@ Open:
 - **Real 1Password use.** Reference resolution is tested against a
   stand-in for `op`, not the real CLI, and which of the two 1Password
   accounts a run uses (likely `OP_ACCOUNT`) is unverified.
+- **Work-only definitions.** This repo is public and the environments
+  are mostly used from the work account, so what a definition says
+  about work is visible. Where work-scoped content lives is a
+  repo-wide question, tracked with the dispatch on partitioning work
+  config; cloud environments follow whatever that settles. Until then,
+  look over a definition before committing it.
+- **Installs without a checkout.** A plugin installed from GitHub is a
+  copy without `cloud-environments/`, and `cloud-env` stops with a
+  message there. Fix it when a machine needs it.
 - **Per-account variation.** One definition that differs slightly
   between accounts. Likely the overlay rule from
   [Target layout](#target-layout); decide when a case appears.

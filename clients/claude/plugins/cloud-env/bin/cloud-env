@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 
 #?/name     cloud-env — Sync Claude Code cloud environments with their definitions
-#?/version  0.4.0
+#?/version  0.5.0
 #?/synopsis cloud-env {list|diff|apply|import} [flags] [name]
 #?/description
  # A definition is a directory named after the environment, holding
  # `environment.yaml` and, optionally, `setup.sh` (the setup script).
- # Definitions are looked up in <config_dir>/cloud-environments/, then
- # in each directory of $CLOUD_ENV_PATH (colon-separated), then in the
- # environments/ directory shipped beside this script. An operand with
- # a slash is taken as a directory.
+ # Definitions live in one place, clients/claude/cloud-environments/
+ # in the checkout this plugin runs from, so they are in version
+ # control. An operand with a slash is taken as a directory instead.
  #
  # environment.yaml:
  #
@@ -63,8 +62,7 @@ set -euo pipefail
 
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly PLUGIN_ROOT
-readonly BUNDLED_DEFS="${PLUGIN_ROOT}/environments"
-readonly DEFS_DIR="cloud-environments"
+readonly DEFS_ROOT="${PLUGIN_ROOT%/plugins/*}/cloud-environments"
 
 readonly API_URL="https://api.anthropic.com"
 readonly API_ROUTE="/v1/environment_providers"
@@ -380,10 +378,31 @@ cloud-env::_secrets() {
 }
 
 #@/private
+ # Print the directory definitions are kept in.
+ #
+ # It is found beside the plugins directory of the checkout, so it only
+ # exists when the plugin runs in place from one. A plugin installed
+ # from GitHub is a copy without it.
+ #
+ # @stdout                 Directory
+ # @stderr                 Error when there is no such directory
+ #
+ # @exit    0              Printed
+ # @exit    1              Not running from a checkout
+ ##
+cloud-env::_root() {
+  if [[ ! -d "${DEFS_ROOT}" ]]; then
+    cloud-env::_err "no definitions directory at ${DEFS_ROOT};" \
+      "cloud-env has to run from a checkout of its repo"
+    return 1
+  fi
+  printf '%s\n' "${DEFS_ROOT}"
+}
+
+#@/private
  # Print the directory of a definition.
  #
  # @operand <name|dir>     Definition name, or a path containing a slash
- # @env     CLOUD_ENV_PATH  Extra directories of definitions, colon-separated
  # @stdout                 Directory
  # @stderr                 Error when there is no such definition
  #
@@ -393,7 +412,6 @@ cloud-env::_secrets() {
 cloud-env::_definition() {
   local ref="$1"
   local root
-  local -a roots extra=()
 
   if [[ "${ref}" == */* ]]; then
     if [[ -d "${ref}" ]]; then
@@ -403,18 +421,12 @@ cloud-env::_definition() {
     cloud-env::_err "no definition directory at ${ref}"
     return 1
   fi
-  if [[ -n "${CLOUD_ENV_PATH:-}" ]]; then
-    IFS=: read -r -a extra <<< "${CLOUD_ENV_PATH}"
+  root="$(cloud-env::_root)" || return 1
+  if [[ -d "${root}/${ref}" ]]; then
+    printf '%s\n' "${root}/${ref}"
+    return
   fi
-  roots=("$(cloud-env::_config_dir)/${DEFS_DIR}"
-    "${extra[@]+"${extra[@]}"}" "${BUNDLED_DEFS}")
-  for root in "${roots[@]}"; do
-    if [[ -n "${root}" && -d "${root}/${ref}" ]]; then
-      printf '%s\n' "${root}/${ref}"
-      return
-    fi
-  done
-  cloud-env::_err "no definition named ${ref}"
+  cloud-env::_err "no definition named ${ref} in ${root}"
   return 1
 }
 
@@ -987,12 +999,7 @@ cloud-env::apply() {
  # repo, and an apply leaves them as they are until a value or a secret
  # reference is filled in.
  #
- # A definition that already exists is written where it is. A new one
- # goes to <config_dir>/cloud-environments/, which is private to the
- # account, unless --to names another directory of definitions.
- #
  # @flag    --force           Overwrite an existing definition's files
- # @option  --to=<dir>        Directory of definitions to write a new one in
  # @operand <name>            Environment name
  #
  # @writes  environment.yaml  Settings, variable names, secret hosts
@@ -1005,13 +1012,12 @@ cloud-env::apply() {
  # @exit    1                 No such environment, or files are in the way
  ##
 cloud-env::import() {
-  local force=0 name="" to=""
+  local force=0 name=""
   local dir id live secrets file
 
   while (( $# > 0 )); do
     case "$1" in
       --force) force=1 ;;
-      --to=*) to="${1#--to=}" ;;
       -*)
         cloud-env::_err "unknown flag: $1"
         return 1
@@ -1021,7 +1027,7 @@ cloud-env::import() {
     shift
   done
   if [[ -z "${name}" || "${name}" == */* ]]; then
-    cloud-env::_err "usage: cloud-env import [--force] [--to=<dir>] <name>"
+    cloud-env::_err "usage: cloud-env import [--force] <name>"
     return 1
   fi
 
@@ -1034,12 +1040,7 @@ cloud-env::import() {
   live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
   secrets="$(cloud-env::_secrets "${id}")" || return 1
 
-  if [[ -n "${to}" ]]; then
-    dir="${to%/}/${name}"
-  else
-    dir="$(cloud-env::_definition "${name}" 2> /dev/null)" \
-      || dir="$(cloud-env::_config_dir)/${DEFS_DIR}/${name}"
-  fi
+  dir="$(cloud-env::_root)/${name}" || return 1
   if (( ! force )); then
     for file in environment.yaml setup.sh; do
       if [[ -e "${dir}/${file}" ]]; then
@@ -1081,7 +1082,7 @@ cloud-env() {
 Usage: cloud-env list
        cloud-env diff  [--prune] [--rotate[=<host>]] <name>
        cloud-env apply [--create] [--prune] [--rotate[=<host>]] <name>
-       cloud-env import [--force] [--to=<dir>] <name>
+       cloud-env import [--force] <name>
 USAGE
   return 1
 }

@@ -18,6 +18,7 @@ agent-tooling/
 │   └── instructions/       # client-neutral AGENTS.md, linked as each config dir's CLAUDE.md
 ├── clients/
 │   └── claude/             # everything for Claude Code
+│       ├── cloud-environments/ # cloud environment definitions, synced by the cloud-env plugin
 │       ├── hooks/          #   linked hooks, each with a settings fragment merged into the config dir
 │       ├── output-styles/  #   linked output styles
 │       ├── plugins/        #   plugins, installed from the marketplace
@@ -175,9 +176,9 @@ and `claude plugin test` on its folder.
 ## Cloud environments
 
 The `cloud-env` plugin keeps Claude Code cloud environments in version
-control. Each directory under its `environments/` defines one: a
-`README.md` saying what it is for, an `environment.yaml`, and a
-`setup.sh` script. Its `cloud-env` command syncs a definition with the
+control. Each directory under `clients/claude/cloud-environments/`
+defines one: a `README.md` saying what it is for, an `environment.yaml`,
+and a `setup.sh` script. Its `cloud-env` command syncs a definition with the
 live environment of the same name. In a session, `/cloud-env diff base`
 runs it, or ask in words; the command is on the Bash tool's `PATH` while
 the plugin is enabled. From a terminal it is
@@ -221,10 +222,9 @@ its value can't be read back: `--rotate` rewrites them all and
 It acts on the account the active config dir is signed in to
 (`CLAUDE_CONFIG_DIR`, else `~/.claude`) and prints which one before doing
 anything. Nothing is stored locally: the directory name is the
-environment's name. A definition that shouldn't be public goes in
-`<config_dir>/cloud-environments/`, which is searched first and is
-where `import` writes a new one; `CLOUD_ENV_PATH` adds more directories
-of definitions.
+environment's name. The command finds the definitions beside the
+plugins directory, so the plugin has to be installed from a local
+checkout of this repo, as it is on my machines.
 
 The script uses the undocumented API behind claude.ai/code, so it may
 need fixing when that changes. Creating an environment (`apply
