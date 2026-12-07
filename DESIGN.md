@@ -1282,7 +1282,9 @@ register itself, which lived only in the last rendered block:
   the result, and one on `ToolResult` draws nothing, since the band
   already shows the register. Both pass when `isExpanded`, so ctrl+o
   shows the ops and the result whole. The result itself is unchanged:
-  the model still reads the full register back.
+  the model still reads the full register back. A refused op is not
+  folded into the statement: each gets a line of its own under the row,
+  in the error color, and a call that changed nothing says so.
 - `prompt.submit` attaches the register to every prompt, which is what
   carries it across compaction. A closed handle the user cites arrives
   with its record.

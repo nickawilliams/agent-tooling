@@ -858,7 +858,7 @@ test('a thread goes to the Markdown element as one line of running text', () => 
 test('the tool row says what changed, or names the ops while it runs', () => {
   const input = { ops: [{ action: 'update', handle: 'OT5', context: 'x' }, { action: 'open', text: 'y' }] }
 
-  expect(rowSummary({ input, isRunning: true })).toBe('Open Threads: update OT5, open')
+  expect(rowSummary({ input, isRunning: true }).text).toBe('Open Threads: update OT5, open')
   expect(
     rowSummary({
       input,
@@ -866,7 +866,8 @@ test('the tool row says what changed, or names the ops while it runs', () => {
       output:
         'Updated OT18.\nClosed OT13.\nUpdated OT15.\nOT9 is waiting.\nOT7: close needs a reason.\n\n<open-threads-register>\n…',
     }),
-  ).toBe(
-    'Open Threads: `OT18` and `OT15` updated, `OT13` closed, `OT9` set to waiting · OT7: close needs a reason.',
-  )
+  ).toEqual({
+    text: 'Open Threads: `OT18` and `OT15` updated, `OT13` closed, `OT9` set to waiting',
+    refusals: ['OT7: close needs a reason.'],
+  })
 })

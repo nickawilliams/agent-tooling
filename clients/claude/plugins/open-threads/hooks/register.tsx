@@ -659,16 +659,18 @@ export const register: Register = (on, options) => {
 
     const { Box, Text } = $.ui.resolve(e)
     const color = e.props.isErrored ? 'error' : undefined
+    const summary = rowSummary(e.props)
 
+    // A change the tool refused gets a line of its own beneath the row, in
+    // the error color, so it isn't read as part of what was done.
     return (
-      <Box flexDirection="row" gap={1} marginTop={1}>
-        <Text color={color} dimColor={e.props.isRunning}>
-          ⏺
-        </Text>
-        <Text color={color}>
-          {rowSummary(e.props)
-            .split('`')
-            .map((part, index) =>
+      <Box flexDirection="column" marginTop={1}>
+        <Box flexDirection="row" gap={1}>
+          <Text color={color} dimColor={e.props.isRunning}>
+            ⏺
+          </Text>
+          <Text color={color}>
+            {summary.text.split('`').map((part, index) =>
               index % 2 === 1 ? (
                 <Text key={index} bold color={HANDLE_COLOR}>
                   {part}
@@ -677,7 +679,14 @@ export const register: Register = (on, options) => {
                 part
               ),
             )}
-        </Text>
+          </Text>
+        </Box>
+        {summary.refusals.map((line, index) => (
+          <Box key={index} flexDirection="row" gap={1} paddingLeft={2}>
+            <Text color="error">⎿</Text>
+            <Text color="error">{line}</Text>
+          </Box>
+        ))}
       </Box>
     )
   })

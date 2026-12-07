@@ -136,7 +136,8 @@ doesn't mention, the plugin adds one line saying so.
 
 In the transcript a change draws as one line, `Open Threads: OT5 and OT9 updated,
 OT13 closed`, in place of the tool call's arguments and the register it hands
-back; ctrl+o shows the call in full.
+back; ctrl+o shows the call in full. A change the tool refused gets its own
+line beneath, in the error color.
 
 A band above the prompt is the one view of the register: in the
 terminal a bordered box, with one

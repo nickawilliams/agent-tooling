@@ -829,7 +829,7 @@ export const rowSummary = (row: {
   input: unknown
   output?: unknown
   isRunning: boolean
-}): string => {
+}): { text: string; refusals: string[] } => {
   const output =
     typeof row.output === 'string'
       ? row.output
@@ -840,8 +840,8 @@ export const rowSummary = (row: {
 
   if (!row.isRunning && head !== '' && !head.startsWith('<')) {
     // One statement for the call: handles gathered under each verb, in the
-    // order the verbs first came, then any line that isn't a plain change
-    // (a refusal, say) as the tool worded it.
+    // order the verbs first came, with any line that isn't a plain
+    // change (a refusal, say) kept apart, as the tool worded it.
     const byVerb = new Map<string, string[]>()
     const others: string[] = []
 
@@ -868,7 +868,10 @@ export const rowSummary = (row: {
     }
     const changes = [...byVerb].map(([verb, handles]) => `${listed(handles)} ${verb}`)
 
-    return `Open Threads: ${[changes.join(', '), ...others].filter(part => part !== '').join(' · ')}`
+    return {
+      text: changes.length === 0 ? 'Open Threads: nothing changed' : `Open Threads: ${changes.join(', ')}`,
+      refusals: others,
+    }
   }
 
   const ops = (row.input as { ops?: unknown } | null)?.ops
@@ -880,5 +883,5 @@ export const rowSummary = (row: {
     )
     .join(', ')
 
-  return named === '' ? 'Open Threads' : `Open Threads: ${named}`
+  return { text: named === '' ? 'Open Threads' : `Open Threads: ${named}`, refusals: [] }
 }
