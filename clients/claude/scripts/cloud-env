@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
 #?/name     cloud-env — Sync Claude Code cloud environments with their definitions
-#?/version  0.2.0
+#?/version  0.3.0
 #?/synopsis cloud-env {list|diff|apply|import} [flags] [name]
 #?/description
  # A definition is a directory named after the environment, holding
- # `environment.yaml` and, optionally, `setup` (the setup script).
+ # `environment.yaml` and, optionally, `setup.sh` (the setup script).
  # Definitions are looked up in <config_dir>/cloud-environments/ and
  # then in this repo's clients/claude/cloud-environments/; an operand
  # with a slash is taken as a directory.
@@ -413,13 +413,13 @@ cloud-env::_definition() {
  #
  # `description` and `network` are null when environment.yaml leaves
  # them out, meaning the live value stands. `init_script` is null when
- # there is no `setup` file, meaning no setup script. A variable or a
+ # there is no `setup.sh` file, meaning no setup script. A variable or a
  # secret's value is null when listed without one. Secret references
  # are still references here.
  #
  # @operand <dir>             Definition directory
  # @reads   environment.yaml  Settings, variables, and network secrets
- # @reads   setup             Setup script
+ # @reads   setup.sh          Setup script
  # @stdout                    {description, network, init_script,
  #                            variables, secrets}
  # @stderr                    What is wrong with the definition
@@ -431,6 +431,10 @@ cloud-env::_desired() {
   local dir="$1"
   local settings='{}' script='null' problem
 
+  if [[ -e "${dir}/setup" ]]; then
+    cloud-env::_err "${dir}/setup is no longer read; rename it setup.sh"
+    return 1
+  fi
   if [[ -e "${dir}/env" ]]; then
     cloud-env::_err "${dir}/env is no longer read; move its variables" \
       "under \`variables:\` in environment.yaml"
@@ -468,8 +472,8 @@ cloud-env::_desired() {
     return 1
   fi
 
-  if [[ -f "${dir}/setup" ]]; then
-    script="$(jq -Rs 'sub("\n+$"; "")' "${dir}/setup")"
+  if [[ -f "${dir}/setup.sh" ]]; then
+    script="$(jq -Rs 'sub("\n+$"; "")' "${dir}/setup.sh")"
   fi
   jq -s '.[0] as $s | {
       description: ($s.description // null),
@@ -940,7 +944,7 @@ cloud-env::apply() {
  # @operand <name>            Environment name
  #
  # @writes  environment.yaml  Settings, variable names, secret hosts
- # @writes  setup             Setup script, when the environment has one
+ # @writes  setup.sh          Setup script, when the environment has one
  #
  # @stdout                    The directory written
  # @stderr                    The account, and errors
@@ -980,7 +984,7 @@ cloud-env::import() {
   dir="$(cloud-env::_definition "${name}" 2> /dev/null)" \
     || dir="${CLIENT_SRC}/${DEFS_DIR}/${name}"
   if (( ! force )); then
-    for file in environment.yaml setup; do
+    for file in environment.yaml setup.sh; do
       if [[ -e "${dir}/${file}" ]]; then
         cloud-env::_err "${dir}/${file} exists; pass --force to overwrite"
         return 1
@@ -1003,8 +1007,7 @@ cloud-env::import() {
     | yq -P -o=yaml > "${dir}/environment.yaml"
   if [[ "$(jq -r '.config.init_script // empty | length' \
       <<< "${live}")" -gt 0 ]]; then
-    jq -r '.config.init_script' <<< "${live}" > "${dir}/setup"
-    chmod +x "${dir}/setup"
+    jq -r '.config.init_script' <<< "${live}" > "${dir}/setup.sh"
   fi
   echo "${dir}"
 }

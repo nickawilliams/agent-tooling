@@ -176,7 +176,7 @@ and `claude plugin test` on its folder.
 
 Each directory under `clients/claude/cloud-environments/` defines one
 Claude Code cloud environment: a `README.md` saying what it is for, an
-`environment.yaml`, and a `setup` script.
+`environment.yaml`, and a `setup.sh` script.
 `clients/claude/scripts/cloud-env` syncs a definition with the live
 environment of the same name:
 

@@ -20,6 +20,10 @@ choosing, then record the answer in `DESIGN.md`.
 Executable scripts have no extension (`install`, `dispatches`,
 `sessions`). Reserve `.sh` for sourced, non-executable libraries.
 
+A cloud environment's `setup.sh` is the one other use of `.sh`: it is
+never run from this repo, only sent to the environment, and the
+extension says what the file is.
+
 ## Commits
 
 Commit straight to `main` and push without asking. I'm the only consumer

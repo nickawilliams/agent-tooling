@@ -6,7 +6,7 @@ The cloud environment for sessions that should have this repo's plugins:
 
 ## What it sets up
 
-- **Plugins.** `setup` adds the `nickawilliams` marketplace from GitHub
+- **Plugins.** `setup.sh` adds the `nickawilliams` marketplace from GitHub
   and installs `auto-title`, `open-threads`, and `pr`. A cloud session
   installs no plugins on its own, so this script is the only way they
   load there.
@@ -21,7 +21,7 @@ The cloud environment for sessions that should have this repo's plugins:
 - The marketplace comes from GitHub, not from a clone, so plugins update
   in the background after a session's first message instead of staying
   frozen at the snapshot.
-- Every step in `setup` tolerates failure. A non-zero exit would stop
+- Every step in `setup.sh` tolerates failure. A non-zero exit would stop
   the session from starting at all.
 - To use the environment from the CLI, pick it once with `/remote-env`.
 
