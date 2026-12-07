@@ -18,10 +18,11 @@ agent-tooling/
 │   └── instructions/       # client-neutral AGENTS.md, linked as each config dir's CLAUDE.md
 ├── clients/
 │   └── claude/             # everything for Claude Code
+│       ├── cloud-environments/ # cloud environment definitions, applied with scripts/cloud-env
 │       ├── hooks/          #   linked hooks, each with a settings fragment merged into the config dir
 │       ├── output-styles/  #   linked output styles
 │       ├── plugins/        #   plugins, installed from the marketplace
-│       ├── scripts/        #   the install script, the cloud setup script, and the VS Code process wrapper
+│       ├── scripts/        #   the install script, cloud-env, and the VS Code process wrapper
 │       └── skills/         #   linked skills
 ├── AGENTS.md               # guidelines for agents working in this repo
 ├── DESIGN.md               # master plan
@@ -166,6 +167,34 @@ instructions on 2026-12-01. A session that was already running picks it
 up on `/reload-plugins`. Check the plugin with `claude plugin validate`
 and `claude plugin test` on its folder.
 
+## Cloud environments
+
+Each directory under `clients/claude/cloud-environments/` defines one
+Claude Code cloud environment: a `README.md` saying what it is for, an
+`environment.yaml` (description and network settings), a `setup` script,
+and an `env` file of variables. `clients/claude/scripts/cloud-env`
+syncs a definition with the live environment of the same name:
+
+```bash
+cloud-env list                   # live environments and their definitions
+cloud-env diff agent-tooling     # what apply would change
+cloud-env apply agent-tooling    # make the live environment match
+cloud-env import <name>          # write a definition from a live one
+```
+
+It acts on the account the active config dir is signed in to
+(`CLAUDE_CONFIG_DIR`, else `~/.claude`) and prints which one before doing
+anything. Nothing is stored locally: the directory name is the
+environment's name. Variables set on the live environment but not listed
+in `env` are left alone, so secrets can be set by hand in the web dialog.
+A definition that shouldn't be public goes in
+`<config_dir>/cloud-environments/`, which is searched first.
+
+The script uses the undocumented API behind claude.ai/code, so it may
+need fixing when that changes. Creating an environment (`apply
+--create`) is untested. Network secrets, sharing, and archiving still
+happen in the web dialog. Needs `curl`, `jq`, and `yq`.
+
 ## Install
 
 On my machines the dotfiles installer runs these steps; they are listed
@@ -208,12 +237,18 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
    A config dir opts out of an item with a `.agent-tooling-ignore` file,
    one `kind/name` per line, such as `skills/make-it-so`.
 
-4. For cloud sessions, add a cloud environment at claude.ai/code with
-   `clients/claude/scripts/cloud-setup` as its setup script, and pick it
-   with `/remote-env` so `claude --cloud` uses it. The script installs
-   the marketplace and the `auto-title`, `open-threads`, and `pr`
-   plugins on the session's VM. Session titles don't follow
-   `auto-title` there; the claude.ai name only changes with `/rename`.
+4. For cloud sessions, create the `agent-tooling` cloud environment
+   from its definition, and pick it with `/remote-env` so
+   `claude --cloud` uses it:
+
+   ```bash
+   clients/claude/scripts/cloud-env apply --create agent-tooling
+   ```
+
+   Its setup script installs the marketplace and the `auto-title`,
+   `open-threads`, and `pr` plugins on the session's VM. Session titles
+   don't follow `auto-title` there; the claude.ai name only changes with
+   `/rename`.
 
 5. If a project's `.envrc` sets `CLAUDE_CONFIG_DIR`, point the VS Code
    extension's `claudeCode.claudeProcessWrapper` setting at

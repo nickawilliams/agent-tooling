@@ -1,0 +1,35 @@
+# agent-tooling
+
+The cloud environment for sessions that should have this repo's plugins:
+`claude --cloud` runs, sessions started at claude.ai/code, and the
+`pr-automate` routine.
+
+## What it sets up
+
+- **Plugins.** `setup` adds the `nickawilliams` marketplace from GitHub
+  and installs `auto-title`, `open-threads`, and `pr`. A cloud session
+  installs no plugins on its own, so this script is the only way they
+  load there.
+- **Network.** Full access, because plugin installs and `pr` reviews
+  reach hosts outside the default allowlist.
+- **Variables.** None.
+
+## Things to remember
+
+- The setup script's result is cached in a snapshot for about seven
+  days. A change to the script forces a rebuild on the next session.
+- The marketplace comes from GitHub, not from a clone, so plugins update
+  in the background after a session's first message instead of staying
+  frozen at the snapshot.
+- Every step in `setup` tolerates failure. A non-zero exit would stop
+  the session from starting at all.
+- To use the environment from the CLI, pick it once with `/remote-env`.
+
+## Changing it
+
+Edit the files here, then:
+
+```bash
+clients/claude/scripts/cloud-env diff agent-tooling
+clients/claude/scripts/cloud-env apply agent-tooling
+```

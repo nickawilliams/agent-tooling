@@ -1,0 +1,755 @@
+#!/usr/bin/env bash
+
+#?/name     cloud-env — Sync Claude Code cloud environments with their definitions
+#?/version  0.1.0
+#?/synopsis cloud-env {list|diff <name>|apply [--create] <name>|import [--force] <name>}
+#?/description
+ # A definition is a directory named after the environment, holding
+ # `environment.yaml` (description and network settings), `setup` (the
+ # setup script), and `env` (variables, .env format). Each file is
+ # optional. Definitions are looked up in
+ # <config_dir>/cloud-environments/ and then in this repo's
+ # clients/claude/cloud-environments/; an operand with a slash is taken
+ # as a directory.
+ #
+ # Nothing is stored locally. The account is the one the active config
+ # dir is signed in to ($CLAUDE_CONFIG_DIR, or ~/.claude), and a
+ # definition's live environment is the active one with the same name
+ # as its directory. So one definition can be applied to any account,
+ # and renaming a directory points it at a different environment.
+ #
+ # `apply` overlays the definition on the live config and writes only
+ # when something differs. Variables set on the environment but absent
+ # from `env` are kept, so values that must stay out of the repo can be
+ # set by hand. Network secrets, sharing, and archiving are not covered.
+ #
+ # The API is undocumented: the routes are the ones the Claude Code CLI
+ # and claude.ai use, found on 2026-12-07 against CLI 2.1.332. Expect to
+ # fix this script when they move. Needs curl, jq, and yq (mikefarah).
+ ##
+
+source module
+
+set -euo pipefail
+
+CLIENT_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+readonly CLIENT_SRC
+readonly DEFS_DIR="cloud-environments"
+
+readonly API_URL="https://api.anthropic.com"
+readonly API_ROUTE="/v1/environment_providers"
+readonly API_BETA="ccr-byoc-2025-07-29"
+readonly API_VERSION="2023-06-01"
+readonly KEYCHAIN_SERVICE="Claude Code-credentials"
+
+# What a new environment gets for the fields a definition doesn't cover,
+# copied from the body the CLI sends when it creates the Default one.
+readonly CREATE_DEFAULTS='{
+  "environment_type": "anthropic",
+  "cwd": "/home/user",
+  "languages": [
+    {"name": "python", "version": "3.11"},
+    {"name": "node", "version": "20"}
+  ],
+  "network_config": {"allowed_hosts": [], "allow_default_hosts": true}
+}'
+
+# The parts of an environment a definition can differ in, in one shape
+# for both the live config and the body about to be sent.
+# `network_access` is left out: the server derives it.
+readonly VIEW_FILTER='{
+  name,
+  description: (.description // ""),
+  init_script: (.config.init_script // null),
+  environment: (.config.environment // {}),
+  network: ((.config.network_config // {}) | del(.network_access))
+}'
+
+#@/private
+ # Log an error message to STDERR.
+ #
+ # @operand <message...>   Error message text
+ # @stderr                 Error message
+ ##
+cloud-env::_err() {
+  echo "cloud-env: ERROR: $*" >&2
+}
+
+#@/private
+ # Print the active config dir, exactly as Claude Code was given it.
+ #
+ # @env     CLAUDE_CONFIG_DIR  Config dir (default: ~/.claude)
+ # @stdout                     Config dir
+ ##
+cloud-env::_config_dir() {
+  printf '%s\n' "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
+}
+
+#@/private
+ # Print the file holding the config dir's account record.
+ #
+ # The default config dir keeps it beside itself, at ~/.claude.json; a
+ # config dir named by CLAUDE_CONFIG_DIR keeps it inside.
+ #
+ # @env     CLAUDE_CONFIG_DIR  Config dir (default: ~/.claude)
+ # @stdout                     Path to .claude.json
+ # @stderr                     Error when no account file exists
+ #
+ # @exit    0                  Printed
+ # @exit    1                  No account file
+ ##
+cloud-env::_account_file() {
+  local file
+
+  if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then
+    file="${CLAUDE_CONFIG_DIR}/.claude.json"
+  else
+    file="${HOME}/.claude.json"
+  fi
+  if [[ ! -f "${file}" ]]; then
+    cloud-env::_err "no account file at ${file}; sign in with claude first"
+    return 1
+  fi
+  printf '%s\n' "${file}"
+}
+
+#@/private
+ # Print one field of the signed-in account.
+ #
+ # @operand <field>        Key under oauthAccount, such as organizationUuid
+ # @reads   .claude.json   The config dir's account record
+ # @stdout                 The value, or nothing when unset
+ #
+ # @exit    0              Printed
+ # @exit    1              No account file
+ ##
+cloud-env::_account() {
+  local file
+
+  file="$(cloud-env::_account_file)" || return 1
+  jq -r --arg field "$1" '.oauthAccount[$field] // empty' "${file}"
+}
+
+#@/private
+ # Print the config dir's access token.
+ #
+ # Claude Code keeps credentials in the macOS Keychain, under a service
+ # name suffixed with the first eight hex digits of the SHA-256 of
+ # CLAUDE_CONFIG_DIR when that is set, and in <config_dir>/.credentials.json
+ # elsewhere. The token is only ever printed to a pipe.
+ #
+ # @env     CLAUDE_CONFIG_DIR  Config dir (default: ~/.claude)
+ # @stdout                     Access token
+ # @stderr                     Error when missing or expired
+ #
+ # @exit    0                  Printed
+ # @exit    1                  No usable token
+ ##
+cloud-env::_token() {
+  local service="${KEYCHAIN_SERVICE}"
+  local creds="" suffix token expires
+  local dir
+  dir="$(cloud-env::_config_dir)"
+
+  if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then
+    suffix="$(printf '%s' "${CLAUDE_CONFIG_DIR}" | shasum -a 256)"
+    service="${service}-${suffix:0:8}"
+  fi
+  if command -v security > /dev/null; then
+    creds="$(security find-generic-password -s "${service}" -w \
+      2> /dev/null)" || creds=""
+  fi
+  if [[ -z "${creds}" && -f "${dir}/.credentials.json" ]]; then
+    creds="$(< "${dir}/.credentials.json")"
+  fi
+  if [[ -z "${creds}" ]]; then
+    cloud-env::_err "no credentials for ${dir}; sign in with claude first"
+    return 1
+  fi
+
+  token="$(jq -r '.claudeAiOauth.accessToken // empty' <<< "${creds}")"
+  expires="$(jq -r '.claudeAiOauth.expiresAt // 0' <<< "${creds}")"
+  if [[ -z "${token}" ]]; then
+    cloud-env::_err "no claude.ai sign-in for ${dir}; run /login in claude"
+    return 1
+  fi
+  if (( expires / 1000 <= $(date +%s) )); then
+    cloud-env::_err "the access token for ${dir} has expired;" \
+      "start claude with that config dir once to refresh it"
+    return 1
+  fi
+  printf '%s\n' "${token}"
+}
+
+#@/private
+ # Call the environments API.
+ #
+ # The headers go to curl on stdin, so the token never appears in a
+ # process's arguments or in a file.
+ #
+ # @operand <method>       HTTP method
+ # @operand <path>         Path below the API host
+ # @stdin                  Request body, for POST
+ # @stdout                 Response body
+ # @stderr                 The API's error message
+ #
+ # @exit    0              2xx response
+ # @exit    1              Any other outcome
+ ##
+cloud-env::_api() {
+  local method="$1" path="$2"
+  local token org body="" response status
+  local -a args
+
+  token="$(cloud-env::_token)" || return 1
+  org="$(cloud-env::_account organizationUuid)" || return 1
+  if [[ -z "${org}" ]]; then
+    cloud-env::_err "the account file names no organization"
+    return 1
+  fi
+
+  args=(-sS -X "${method}" -H @- -w '\n%{http_code}')
+  if [[ "${method}" == "POST" ]]; then
+    body="$(cat)"
+    args+=(--data-binary "${body}")
+  fi
+  response="$(
+    printf '%s\n' \
+      "Authorization: Bearer ${token}" \
+      "x-organization-uuid: ${org}" \
+      "Content-Type: application/json" \
+      "anthropic-version: ${API_VERSION}" \
+      "anthropic-beta: ${API_BETA}" \
+      | curl "${args[@]}" "${API_URL}${path}"
+  )" || {
+    cloud-env::_err "request failed: ${method} ${path}"
+    return 1
+  }
+
+  status="${response##*$'\n'}"
+  response="${response%$'\n'*}"
+  if [[ "${status}" != 2* ]]; then
+    cloud-env::_err "${method} ${path} returned HTTP ${status}:" \
+      "$(jq -r '.error.message // .' <<< "${response}" 2> /dev/null \
+        || printf '%s' "${response:0:300}")"
+    return 1
+  fi
+  printf '%s\n' "${response}"
+}
+
+#@/private
+ # Say which account is about to be read or written.
+ #
+ # @stderr                 Organization, email, and config dir
+ #
+ # @exit    0              Printed
+ # @exit    1              No account file
+ ##
+cloud-env::_banner() {
+  local org email
+
+  org="$(cloud-env::_account organizationName)" || return 1
+  email="$(cloud-env::_account emailAddress)" || return 1
+  echo "account: ${org:-unknown organization} (${email:-unknown})," \
+    "from $(cloud-env::_config_dir)" >&2
+}
+
+#@/private
+ # Print the account's active Anthropic-hosted environments.
+ #
+ # The list carries each environment's name and id but not its config.
+ #
+ # @stdout                 JSON array of environments
+ # @stderr                 API errors
+ #
+ # @exit    0              Printed
+ # @exit    1              The API call failed
+ ##
+cloud-env::_environments() {
+  local all='[]' page after="" query
+
+  while true; do
+    query="?limit=100${after:+&after_id=${after}}"
+    page="$(cloud-env::_api GET "${API_ROUTE}${query}")" || return 1
+    all="$(jq -c --argjson page "${page}" \
+      '. + ($page.environments // [])' <<< "${all}")"
+    after="$(jq -r \
+      'if .has_more == true then .last_id // empty else empty end' \
+      <<< "${page}")"
+    [[ -n "${after}" ]] || break
+  done
+  jq -c 'map(select(.kind == "anthropic_cloud" and .state == "active"))' \
+    <<< "${all}"
+}
+
+#@/private
+ # Print the id of the live environment a definition maps to.
+ #
+ # This is the whole mapping: the active environment whose name is the
+ # definition's name. Change it here if the two ever need to differ.
+ #
+ # @operand <name>         Definition name
+ # @stdout                 Environment id, or nothing when there is none
+ # @stderr                 Error when the name is ambiguous
+ #
+ # @exit    0              Zero or one match
+ # @exit    1              Several matches, or the API call failed
+ ##
+cloud-env::_resolve() {
+  local name="$1"
+  local environments ids count
+
+  environments="$(cloud-env::_environments)" || return 1
+  ids="$(jq -r --arg name "${name}" \
+    '.[] | select(.name == $name) | .environment_id' <<< "${environments}")"
+  count="$(grep -c . <<< "${ids}" || true)"
+  if (( count > 1 )); then
+    cloud-env::_err "${count} active environments are named ${name};" \
+      "archive or rename all but one"
+    return 1
+  fi
+  printf '%s' "${ids}"
+}
+
+#@/private
+ # Print the directory of a definition.
+ #
+ # @operand <name|dir>     Definition name, or a path containing a slash
+ # @stdout                 Directory
+ # @stderr                 Error when there is no such definition
+ #
+ # @exit    0              Printed
+ # @exit    1              Not found
+ ##
+cloud-env::_definition() {
+  local ref="$1"
+  local root
+
+  if [[ "${ref}" == */* ]]; then
+    if [[ -d "${ref}" ]]; then
+      (cd "${ref}" && pwd -P)
+      return
+    fi
+    cloud-env::_err "no definition directory at ${ref}"
+    return 1
+  fi
+  for root in "$(cloud-env::_config_dir)/${DEFS_DIR}" \
+      "${CLIENT_SRC}/${DEFS_DIR}"; do
+    if [[ -d "${root}/${ref}" ]]; then
+      printf '%s\n' "${root}/${ref}"
+      return
+    fi
+  done
+  cloud-env::_err "no definition named ${ref}"
+  return 1
+}
+
+#@/private
+ # Turn a .env file into a JSON object.
+ #
+ # One KEY=value per line. Blank lines and `#` lines are skipped, a
+ # leading `export` is dropped, a value may be wrapped in one pair of
+ # quotes, and an unquoted value ends at ` #`. Values spanning lines
+ # are not supported.
+ #
+ # @operand <file>         .env file
+ # @stdout                 JSON object
+ # @stderr                 The first line that doesn't parse
+ #
+ # @exit    0              Printed
+ # @exit    1              A line doesn't parse
+ ##
+cloud-env::_dotenv() {
+  local file="$1"
+  local json='{}' line key value number=0
+  local assign='^([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
+  local double='^"(.*)"[[:space:]]*(#.*)?$'
+  local single="^'(.*)'[[:space:]]*(#.*)?\$"
+
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    (( number += 1 ))
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "${line}" || "${line}" == \#* ]] && continue
+    line="${line#export }"
+    if [[ ! "${line}" =~ ${assign} ]]; then
+      cloud-env::_err "${file}:${number}: not a KEY=value line"
+      return 1
+    fi
+    key="${BASH_REMATCH[1]}"
+    value="${BASH_REMATCH[2]}"
+    if [[ "${value}" =~ ${double} || "${value}" =~ ${single} ]]; then
+      value="${BASH_REMATCH[1]}"
+    elif [[ "${value}" == \"* || "${value}" == \'* ]]; then
+      cloud-env::_err "${file}:${number}: values spanning lines" \
+        "are not supported"
+      return 1
+    else
+      value="${value%%[[:space:]]#*}"
+      value="${value%"${value##*[![:space:]]}"}"
+    fi
+    json="$(jq -c --arg key "${key}" --arg value "${value}" \
+      '.[$key] = $value' <<< "${json}")"
+  done < "${file}"
+  printf '%s\n' "${json}"
+}
+
+#@/private
+ # Print what a definition asks for, as one JSON object.
+ #
+ # `description` and `network` are null when environment.yaml leaves
+ # them out, meaning the live value stands. `init_script` is null when
+ # there is no `setup` file, meaning no setup script.
+ #
+ # @operand <dir>             Definition directory
+ # @reads   environment.yaml  Description and network settings
+ # @reads   setup             Setup script
+ # @reads   env               Variables
+ # @stdout                    {description, network, init_script, environment}
+ # @stderr                    Parse errors
+ #
+ # @exit    0                 Printed
+ # @exit    1                 A file doesn't parse
+ ##
+cloud-env::_desired() {
+  local dir="$1"
+  local settings='{}' script='null' variables='{}'
+
+  if [[ -f "${dir}/environment.yaml" ]]; then
+    settings="$(yq -o=json '. // {}' "${dir}/environment.yaml")" || {
+      cloud-env::_err "cannot parse ${dir}/environment.yaml"
+      return 1
+    }
+  fi
+  if [[ -f "${dir}/setup" ]]; then
+    script="$(jq -Rs 'sub("\n+$"; "")' "${dir}/setup")"
+  fi
+  if [[ -f "${dir}/env" ]]; then
+    variables="$(cloud-env::_dotenv "${dir}/env")" || return 1
+  fi
+  jq -n --argjson settings "${settings}" --argjson script "${script}" \
+    --argjson variables "${variables}" '{
+      description: ($settings.description // null),
+      network: ($settings.network // null),
+      init_script: $script,
+      environment: $variables
+    }'
+}
+
+#@/private
+ # Print the update body: the live config with a definition laid over it.
+ #
+ # Fields a definition doesn't cover pass through as they are. When the
+ # network settings change, the derived `network_access` is dropped so
+ # the server works it out again.
+ #
+ # @operand <live>         The environment as the API returned it
+ # @operand <desired>      Output of cloud-env::_desired
+ # @stdout                 {name, description, config}
+ ##
+cloud-env::_body() {
+  jq -n --argjson live "$1" --argjson want "$2" '
+    ($live.config.network_config // {}) as $network
+    | ($network + ($want.network // {})) as $merged
+    | {
+        name: $live.name,
+        description: ($want.description // $live.description // ""),
+        config: ($live.config
+          | .init_script = $want.init_script
+          | .environment = ((.environment // {}) + $want.environment)
+          | .network_config = (
+              if ($merged | del(.network_access))
+                == ($network | del(.network_access))
+              then $network
+              else ($merged | del(.network_access))
+              end
+            ))
+      }'
+}
+
+#@/private
+ # Describe how a live environment differs from the body to be sent.
+ #
+ # Variable values are never printed, only which names change.
+ #
+ # @operand <live>         The environment as the API returned it
+ # @operand <body>         Output of cloud-env::_body
+ # @operand <desired>      Output of cloud-env::_desired
+ # @stdout                 The differences, or nothing
+ #
+ # @exit    0              No differences
+ # @exit    1              Differences were printed
+ ##
+cloud-env::_changes() {
+  local live="$1" body="$2" want="$3"
+  local old new
+
+  old="$(jq -S "${VIEW_FILTER}" <<< "${live}")"
+  new="$(jq -S "${VIEW_FILTER}" <<< "${body}")"
+
+  jq -r -n --argjson old "${old}" --argjson new "${new}" \
+    --argjson want "${want}" '
+      ($want.environment | keys) as $managed
+      | ($old.environment | keys) - $managed
+      | if length > 0
+        then "variables kept, not in the definition: \(join(", "))"
+        else empty
+        end'
+  [[ "${old}" != "${new}" ]] || return 0
+
+  jq -r -n --argjson old "${old}" --argjson new "${new}" '
+    (if $old.description != $new.description
+     then "description: \($old.description | tojson)"
+       + " -> \($new.description | tojson)"
+     else empty end),
+    ($new.environment | to_entries[]
+      | select($old.environment[.key] != .value)
+      | if $old.environment | has(.key)
+        then "variable changed: \(.key)"
+        else "variable added: \(.key)"
+        end),
+    (if $old.network != $new.network
+     then "network: \($old.network | tojson)",
+       "      -> \($new.network | tojson)"
+     else empty end),
+    (if $old.init_script != $new.init_script
+     then "setup script:"
+     else empty end)'
+  diff -u --label live --label definition \
+    <(jq -r '.init_script // empty' <<< "${old}") \
+    <(jq -r '.init_script // empty' <<< "${new}") || true
+  return 1
+}
+
+#@/command/list
+ # List the account's active cloud environments and their definitions.
+ #
+ # @stdout                 Name, id, and definition directory per line
+ # @stderr                 The account, and API errors
+ #
+ # @exit    0              Listed
+ # @exit    1              The API call failed
+ ##
+cloud-env::list() {
+  local environments name id dir
+
+  cloud-env::_banner || return 1
+  environments="$(cloud-env::_environments)" || return 1
+  while IFS=$'\t' read -r name id; do
+    [[ -n "${name}" ]] || continue
+    dir="$(cloud-env::_definition "${name}" 2> /dev/null)" \
+      || dir="(no definition)"
+    printf '%-24s %-32s %s\n' "${name}" "${id}" "${dir}"
+  done < <(jq -r '.[] | [.name, .environment_id] | @tsv' \
+    <<< "${environments}")
+}
+
+#@/command/diff
+ # Show what applying a definition would change, writing nothing.
+ #
+ # @operand <name|dir>     Definition name, or a path containing a slash
+ #
+ # @stdout                 The differences
+ # @stderr                 The account, and errors
+ #
+ # @exit    0              The live environment matches
+ # @exit    1              It differs, doesn't exist, or a step failed
+ ##
+cloud-env::diff() {
+  local dir name id live want body
+
+  if (( $# != 1 )); then
+    cloud-env::_err "usage: cloud-env diff <name>"
+    return 1
+  fi
+  dir="$(cloud-env::_definition "$1")" || return 1
+  name="$(basename "${dir}")"
+  want="$(cloud-env::_desired "${dir}")" || return 1
+  cloud-env::_banner || return 1
+  id="$(cloud-env::_resolve "${name}")" || return 1
+  if [[ -z "${id}" ]]; then
+    echo "${name}: no such environment; apply --create would make it"
+    return 1
+  fi
+  live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+  body="$(cloud-env::_body "${live}" "${want}")"
+  if cloud-env::_changes "${live}" "${body}" "${want}"; then
+    echo "${name} (${id}): up to date"
+  else
+    return 1
+  fi
+}
+
+#@/command/apply
+ # Make the live environment match a definition.
+ #
+ # Reads the live config, lays the definition over it, and writes only
+ # when that changes something, then reads it back to confirm.
+ #
+ # @flag    --create       Create the environment when none has the name
+ # @operand <name|dir>     Definition name, or a path containing a slash
+ #
+ # @stdout                 The changes made
+ # @stderr                 The account, and errors
+ #
+ # @exit    0              The live environment matches
+ # @exit    1              A step failed, or the read-back differs
+ ##
+cloud-env::apply() {
+  local create=0 ref=""
+  local dir name id live want body after
+
+  while (( $# > 0 )); do
+    case "$1" in
+      --create) create=1 ;;
+      -*)
+        cloud-env::_err "unknown flag: $1"
+        return 1
+        ;;
+      *) ref="$1" ;;
+    esac
+    shift
+  done
+  if [[ -z "${ref}" ]]; then
+    cloud-env::_err "usage: cloud-env apply [--create] <name>"
+    return 1
+  fi
+
+  dir="$(cloud-env::_definition "${ref}")" || return 1
+  name="$(basename "${dir}")"
+  want="$(cloud-env::_desired "${dir}")" || return 1
+  cloud-env::_banner || return 1
+  id="$(cloud-env::_resolve "${name}")" || return 1
+
+  if [[ -z "${id}" ]]; then
+    if (( ! create )); then
+      cloud-env::_err "no environment is named ${name};" \
+        "pass --create to make one"
+      return 1
+    fi
+    live="$(jq -n --arg name "${name}" \
+      --argjson config "${CREATE_DEFAULTS}" \
+      '{name: $name, description: "", config: $config}')"
+    body="$(cloud-env::_body "${live}" "${want}" \
+      | jq '. + {kind: "anthropic_cloud"}')"
+    after="$(cloud-env::_api POST "${API_ROUTE}/cloud/create" \
+      <<< "${body}")" || return 1
+    echo "${name}: created $(jq -r '.environment_id' <<< "${after}")"
+    return 0
+  fi
+
+  live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+  body="$(cloud-env::_body "${live}" "${want}")"
+  if cloud-env::_changes "${live}" "${body}" "${want}"; then
+    echo "${name} (${id}): up to date"
+    return 0
+  fi
+
+  cloud-env::_api POST "${API_ROUTE}/${id}" <<< "${body}" > /dev/null \
+    || return 1
+  after="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+  if [[ "$(jq -S "${VIEW_FILTER}" <<< "${after}")" \
+      != "$(jq -S "${VIEW_FILTER}" <<< "${body}")" ]]; then
+    cloud-env::_err "${name} was written but reads back differently;" \
+      "run cloud-env diff ${ref}"
+    return 1
+  fi
+  echo "${name} (${id}): applied"
+}
+
+#@/command/import
+ # Write a definition from a live environment.
+ #
+ # Variable names are written to `env` as comments, without their
+ # values, so nothing from the account lands in the repo unreviewed.
+ #
+ # @flag    --force           Overwrite an existing definition's files
+ # @operand <name>            Environment name
+ #
+ # @writes  environment.yaml  Description and network settings
+ # @writes  setup             Setup script, when the environment has one
+ # @writes  env               Variable names, when it has any
+ #
+ # @stdout                    The directory written
+ # @stderr                    The account, and errors
+ #
+ # @exit    0                 Written
+ # @exit    1                 No such environment, or files are in the way
+ ##
+cloud-env::import() {
+  local force=0 name=""
+  local dir id live file
+
+  while (( $# > 0 )); do
+    case "$1" in
+      --force) force=1 ;;
+      -*)
+        cloud-env::_err "unknown flag: $1"
+        return 1
+        ;;
+      *) name="$1" ;;
+    esac
+    shift
+  done
+  if [[ -z "${name}" || "${name}" == */* ]]; then
+    cloud-env::_err "usage: cloud-env import [--force] <name>"
+    return 1
+  fi
+
+  cloud-env::_banner || return 1
+  id="$(cloud-env::_resolve "${name}")" || return 1
+  if [[ -z "${id}" ]]; then
+    cloud-env::_err "no environment is named ${name}"
+    return 1
+  fi
+  live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
+
+  dir="$(cloud-env::_definition "${name}" 2> /dev/null)" \
+    || dir="${CLIENT_SRC}/${DEFS_DIR}/${name}"
+  if (( ! force )); then
+    for file in environment.yaml setup env; do
+      if [[ -e "${dir}/${file}" ]]; then
+        cloud-env::_err "${dir}/${file} exists; pass --force to overwrite"
+        return 1
+      fi
+    done
+  fi
+  mkdir -p "${dir}"
+
+  jq '{
+      description: (.description // ""),
+      network: ((.config.network_config // {})
+        | {allowed_hosts, allow_default_hosts})
+    }' <<< "${live}" | yq -P -o=yaml > "${dir}/environment.yaml"
+  if [[ "$(jq -r '.config.init_script // empty | length' \
+      <<< "${live}")" -gt 0 ]]; then
+    jq -r '.config.init_script' <<< "${live}" > "${dir}/setup"
+    chmod +x "${dir}/setup"
+  fi
+  if [[ "$(jq -r '.config.environment // {} | length' \
+      <<< "${live}")" -gt 0 ]]; then
+    {
+      echo "# Set on ${name} when imported. Values are not copied:"
+      echo "# a variable left commented keeps whatever the live"
+      echo "# environment has."
+      jq -r '.config.environment | keys[] | "# \(.)="' <<< "${live}"
+    } > "${dir}/env"
+  fi
+  echo "${dir}"
+}
+
+#@/command
+ # Sync Claude Code cloud environments with their definitions.
+ #
+ # @stderr                 Usage message
+ #
+ # @exit    1              Prints usage and exits
+ ##
+cloud-env() {
+  cat >&2 << 'USAGE'
+Usage: cloud-env list
+       cloud-env diff <name>
+       cloud-env apply [--create] <name>
+       cloud-env import [--force] <name>
+USAGE
+  return 1
+}

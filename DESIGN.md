@@ -34,6 +34,7 @@ It is meant to hold:
 - Settings fragments, scripts, workflows, and playbooks
 - Configs for tools around the agents, such as the oh-my-posh status line
 - Cloud routines (scheduled tasks) and their local triggers
+- Cloud environment definitions and the script that applies them
 
 ## Priorities
 
@@ -297,7 +298,8 @@ Two things read this repo, and the layout has to serve both:
     shows, and user settings aren't read at all. What works, tested
     2026-11-04 in three sessions on an Anthropic-hosted environment: a
     custom environment's setup script running
-    `clients/claude/scripts/cloud-setup`. The script runs as root with
+    `clients/claude/cloud-environments/agent-tooling/setup` (then
+    `clients/claude/scripts/cloud-setup`). The script runs as root with
     `HOME=/root`, `claude` on `PATH`, and `CLAUDE_CODE_REMOTE=true`;
     the session runs as the same user, so what the script installs
     under `~/.claude/plugins` is what the session loads, hooks included.
@@ -330,6 +332,69 @@ Two things read this repo, and the layout has to serve both:
 Working proposal (open): a routine's prompt says "read
 `clients/claude/plugins/<name>/skills/<skill>/SKILL.md` and follow it"
 instead of relying on skill discovery.
+
+## Cloud environments
+
+*Adopted 2026-12-07.*
+
+A cloud environment (the VM setup behind `claude --cloud` and
+claude.ai/code sessions) is configured in a web dialog, which is easy to
+forget between visits. Each one gets a **definition** here, and
+`clients/claude/scripts/cloud-env` pushes it to the live environment.
+
+```
+clients/claude/cloud-environments/<name>/
+├── README.md          # what it is for, what uses it, what to remember
+├── environment.yaml   # description and network settings
+├── setup              # the setup script
+└── env                # variables, .env format
+```
+
+Every file but the README is optional.
+
+- **Definition versus deployment.** A definition says what an
+  environment is and names no account, environment ID, or secret. The
+  account is whichever one the active config dir is signed in to
+  (`CLAUDE_CONFIG_DIR`, else `~/.claude`), so the same definition
+  applies to the personal and the work account alike.
+- **No local state.** A definition's live environment is the active one
+  with the same name as its directory. Names are unique within an
+  account (the dialog refuses a duplicate, tried 2026-12-07). The lookup
+  is one function, `cloud-env::_resolve`, so the two names can be
+  allowed to differ later. Until then a rename is done in the web
+  dialog first, then here.
+- **Apply is an overlay.** `apply` reads the live config, lays the
+  definition over it, writes only when something differs, and reads it
+  back to confirm. Variables set live but absent from `env` are kept.
+  That is the stopgap for secrets, which can't be committed to a public
+  repo: set them by hand and they survive every apply.
+- **Private definitions.** `cloud-env` looks in
+  `<config_dir>/cloud-environments/` before this repo, so a work-only
+  definition stays out of it.
+- **The API is undocumented.** Found 2026-12-07 in Claude Code 2.1.332:
+  `GET /v1/environment_providers` lists, `GET
+  /v1/environment_providers/<id>` returns the config, `POST` to the same
+  path replaces it, and `POST /v1/environment_providers/cloud/create`
+  creates. They take the config dir's claude.ai OAuth token, an
+  `x-organization-uuid` header, and `anthropic-beta:
+  ccr-byoc-2025-07-29`. The update body is checked strictly, so a
+  schema change should fail loudly. Read, update, and the no-op path
+  are exercised on the personal account and listing on the Enterprise
+  one; create is written from the CLI's own request and untested.
+  Neither Anthropic's Terraform provider nor any community one covers
+  these environments (checked the same day).
+
+Not covered: network secrets (their values can't be read back), sharing,
+and archiving, none of which appear in the config the API returns.
+
+Open:
+
+- **Secret variables.** Where each account keeps values that can't be
+  committed (1Password references, Keychain, or an untracked file), and
+  whether `apply` should resolve them.
+- **Per-account variation.** One definition that differs slightly
+  between accounts. Likely the overlay rule from
+  [Target layout](#target-layout); decide when a case appears.
 
 ## Rebuilding on a new machine
 
