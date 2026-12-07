@@ -852,7 +852,8 @@ export const rowSummary = (row: {
       const named = done?.[2] ?? waiting?.[1]
 
       if (verb === undefined || named === undefined) {
-        others.push(line)
+        // The first sentence only: the rest is advice for the model.
+        others.push(line.split(/\.(\s|$)/)[0] ?? line)
       } else {
         byVerb.set(verb, [...(byVerb.get(verb) ?? []), named])
       }

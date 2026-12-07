@@ -864,10 +864,10 @@ test('the tool row says what changed, or names the ops while it runs', () => {
       input,
       isRunning: false,
       output:
-        'Updated OT18.\nClosed OT13.\nUpdated OT15.\nOT9 is waiting.\nOT7: close needs a reason.\n\n<open-threads-register>\n…',
+        'Updated OT18.\nClosed OT13.\nUpdated OT15.\nOT9 is waiting.\nOT7: no such thread. Handles are assigned by "open".\n\n<open-threads-register>\n…',
     }),
   ).toEqual({
     text: 'Open Threads: `OT18` and `OT15` updated, `OT13` closed, `OT9` set to waiting',
-    refusals: ['OT7: close needs a reason.'],
+    refusals: ['OT7: no such thread'],
   })
 })
