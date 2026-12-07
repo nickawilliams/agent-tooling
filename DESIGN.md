@@ -413,8 +413,24 @@ Network secrets, as the claude.ai dialog handles them on a personal
   environment's first secret, and replacing a secret in place.
 - The Enterprise account answers 403 on all three routes ("requires the
   code:agent-proxy:get permission"), and its dialog offers a different,
-  smaller form (Token, or Username and password). It must use other
-  routes, not yet seen.
+  smaller form (Token, or Username and password).
+
+That smaller form uses one higher-level route, which answers the CLI
+token on **both** accounts (captured and checked 2026-12-07), so it is
+the one `cloud-env` should build on:
+
+- List: `GET /v1/code/agent-proxy/environment-credentials?environment_id=<id>`
+  returns `{data: [{credential: {id, display_name, host_constraint,
+  spec_type}, header_names}], save_enabled}`. No values.
+- Add or replace: `POST` to the same path with `{environment_id, host,
+  bearer: {header_name, prefix, value}}`. One call makes the profile,
+  credential, and rule as needed; the response's `replaced` says whether
+  a secret for that host was already there. The form's other type is
+  `basic` (username and password), whose body was not captured.
+- Delete: `DELETE …/environment-credentials/<apc id>?environment_id=<id>`.
+- It is keyed by host, one secret per host, with no wildcards or path
+  prefixes. The personal form's other types (AWS SigV4, OAuth, and so
+  on) need the lower-level routes above.
 
 Open:
 
