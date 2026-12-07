@@ -298,7 +298,7 @@ Two things read this repo, and the layout has to serve both:
     shows, and user settings aren't read at all. What works, tested
     2026-11-04 in three sessions on an Anthropic-hosted environment: a
     custom environment's setup script running
-    `clients/claude/cloud-environments/base/setup.sh` (then
+    `clients/claude/plugins/cloud-env/environments/base/setup.sh` (then
     `clients/claude/scripts/cloud-setup`). The script runs as root with
     `HOME=/root`, `claude` on `PATH`, and `CLAUDE_CODE_REMOTE=true`;
     the session runs as the same user, so what the script installs
@@ -339,11 +339,31 @@ instead of relying on skill discovery.
 
 A cloud environment (the VM setup behind `claude --cloud` and
 claude.ai/code sessions) is configured in a web dialog, which is easy to
-forget between visits. Each one gets a **definition** here, and
-`clients/claude/scripts/cloud-env` pushes it to the live environment.
+forget between visits. Each one gets a **definition** here, and the
+`cloud-env` plugin pushes it to the live environment.
 
 ```
-clients/claude/cloud-environments/<name>/
+clients/claude/plugins/cloud-env/
+├── bin/cloud-env      # the engine: list, diff, apply, import
+├── skills/cloud-env/  # /cloud-env, a thin layer that runs it
+└── environments/      # the definitions that ship with the plugin
+    └── <name>/
+```
+
+- **A plugin, with the script as the engine** (2026-12-07). The plugin
+  puts `cloud-env` on a session's `PATH` through its `bin/` directory,
+  so nothing is added to the shell's own `PATH`, and a session's config
+  dir already selects the account. The skill only chooses which call
+  to make: diffing and applying stay in the script so they are
+  deterministic, keep secrets out of the transcript, and run from a
+  terminal or a scheduled job without Claude. Being shipped in a
+  plugin, the script is plain bash with no `module-sh`.
+- **Definitions ship inside the plugin.** A plugin installed from
+  GitHub is copied to a cache without its sibling directories, so
+  definitions kept elsewhere in the repo would not be found.
+
+```
+environments/<name>/
 ├── README.md          # what it is for, what uses it, what to remember
 ├── environment.yaml   # description, network, variables, network secrets
 └── setup.sh           # the setup script
@@ -391,8 +411,10 @@ Every file but the README is optional.
   Any other type stops the run with a message, leaving room for the
   dialog's other kinds without changing the file's shape.
 - **Private definitions.** `cloud-env` looks in
-  `<config_dir>/cloud-environments/` before this repo, so a work-only
-  definition stays out of it.
+  `<config_dir>/cloud-environments/` first, then in each directory of
+  `CLOUD_ENV_PATH`, then in the plugin's `environments/`. A work-only
+  definition goes in the first, which is also where `import` writes a
+  new one.
 - **The API is undocumented.** Found 2026-12-07 in Claude Code 2.1.332:
   `GET /v1/environment_providers` lists, `GET
   /v1/environment_providers/<id>` returns the config, `POST` to the same

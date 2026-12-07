@@ -18,11 +18,10 @@ agent-tooling/
 │   └── instructions/       # client-neutral AGENTS.md, linked as each config dir's CLAUDE.md
 ├── clients/
 │   └── claude/             # everything for Claude Code
-│       ├── cloud-environments/ # cloud environment definitions, applied with scripts/cloud-env
 │       ├── hooks/          #   linked hooks, each with a settings fragment merged into the config dir
 │       ├── output-styles/  #   linked output styles
 │       ├── plugins/        #   plugins, installed from the marketplace
-│       ├── scripts/        #   the install script, cloud-env, and the VS Code process wrapper
+│       ├── scripts/        #   the install script and the VS Code process wrapper
 │       └── skills/         #   linked skills
 ├── AGENTS.md               # guidelines for agents working in this repo
 ├── DESIGN.md               # master plan
@@ -39,6 +38,7 @@ other items are extracted into it only once a second client uses them
 | Plugin | Skills |
 |---|---|
 | `auto-title` | `/auto-title`, `/auto-title:slug` |
+| `cloud-env` | `/cloud-env` |
 | `open-threads` | `/ot` (a mod: no skills) |
 | `pr` | `/pr:review`, `/pr:address`, `/pr:sweep`, `/pr:automate` |
 | `relay` | `/dispatch`, `/pickup` |
@@ -174,11 +174,14 @@ and `claude plugin test` on its folder.
 
 ## Cloud environments
 
-Each directory under `clients/claude/cloud-environments/` defines one
-Claude Code cloud environment: a `README.md` saying what it is for, an
-`environment.yaml`, and a `setup.sh` script.
-`clients/claude/scripts/cloud-env` syncs a definition with the live
-environment of the same name:
+The `cloud-env` plugin keeps Claude Code cloud environments in version
+control. Each directory under its `environments/` defines one: a
+`README.md` saying what it is for, an `environment.yaml`, and a
+`setup.sh` script. Its `cloud-env` command syncs a definition with the
+live environment of the same name. In a session, `/cloud-env diff base`
+runs it, or ask in words; the command is on the Bash tool's `PATH` while
+the plugin is enabled. From a terminal it is
+`clients/claude/plugins/cloud-env/bin/cloud-env`:
 
 ```bash
 cloud-env list                   # live environments and their definitions
@@ -219,7 +222,9 @@ It acts on the account the active config dir is signed in to
 (`CLAUDE_CONFIG_DIR`, else `~/.claude`) and prints which one before doing
 anything. Nothing is stored locally: the directory name is the
 environment's name. A definition that shouldn't be public goes in
-`<config_dir>/cloud-environments/`, which is searched first.
+`<config_dir>/cloud-environments/`, which is searched first and is
+where `import` writes a new one; `CLOUD_ENV_PATH` adds more directories
+of definitions.
 
 The script uses the undocumented API behind claude.ai/code, so it may
 need fixing when that changes. Creating an environment (`apply
@@ -247,6 +252,7 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
 
    ```bash
    claude plugin install auto-title@nickawilliams
+   claude plugin install cloud-env@nickawilliams
    claude plugin install open-threads@nickawilliams
    claude plugin install pr@nickawilliams
    claude plugin install relay@nickawilliams
@@ -274,7 +280,7 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
    `claude --cloud` uses it:
 
    ```bash
-   clients/claude/scripts/cloud-env apply --create base
+   clients/claude/plugins/cloud-env/bin/cloud-env apply --create base
    ```
 
    Its setup script installs the marketplace and the `auto-title`,

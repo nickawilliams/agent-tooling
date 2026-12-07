@@ -1,0 +1,8 @@
+{
+  "name": "cloud-env",
+  "description": "Keep Claude Code cloud environments in version control: list, diff, apply, and import their settings, setup script, variables, and network secrets",
+  "author": {
+    "name": "nickawilliams"
+  },
+  "repository": "https://github.com/nickawilliams/agent-tooling"
+}
