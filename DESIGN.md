@@ -386,6 +386,11 @@ Every file but the README is optional.
 
 Not covered: network secrets (their values can't be read back), sharing,
 and archiving, none of which appear in the config the API returns.
+Network secrets are stored apart from that config, so `apply` leaves
+them alone: one added in the dialog survived two writing applies
+(tested 2026-12-07). A variable is different. The update replaces the
+whole config, so one left out of the request is deleted, and a hand-set
+variable survives only because `apply` reads it and sends it back.
 
 Open:
 

@@ -193,7 +193,8 @@ A definition that shouldn't be public goes in
 The script uses the undocumented API behind claude.ai/code, so it may
 need fixing when that changes. Creating an environment (`apply
 --create`) is untested. Network secrets, sharing, and archiving still
-happen in the web dialog. Needs `curl`, `jq`, and `yq`.
+happen in the web dialog; an apply leaves network secrets as they are.
+Needs `curl`, `jq`, and `yq`.
 
 ## Install
 
