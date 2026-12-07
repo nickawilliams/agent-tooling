@@ -1277,7 +1277,8 @@ register itself, which lived only in the last rendered block:
   reuse can't happen. It is answered at `tool.call`, ahead of the
   permission check: a prompt per change would defeat it.
 - *The tool's transcript row is one line* (2026-12-07): a `ui.render`
-  hook on `ToolUse` draws `Open Threads: Updated OT5.` from the head of
+  hook on `ToolUse` draws `Open Threads: updated OT5, OT9, closed OT13`
+  (handles gathered under each verb) from the head of
   the result, and one on `ToolResult` draws nothing, since the band
   already shows the register. Both pass when `isExpanded`, so ctrl+o
   shows the ops and the result whole. The result itself is unchanged:

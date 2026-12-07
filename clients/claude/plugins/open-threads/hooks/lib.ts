@@ -839,7 +839,28 @@ export const rowSummary = (row: {
   const head = output.split('\n\n')[0]?.trim() ?? ''
 
   if (!row.isRunning && head !== '' && !head.startsWith('<')) {
-    return `Open Threads: ${head.split('\n').join(' ')}`
+    // One statement for the call: handles gathered under each verb, in the
+    // order the verbs first came, then any line that isn't a plain change
+    // (a refusal, say) as the tool worded it.
+    const byVerb = new Map<string, string[]>()
+    const others: string[] = []
+
+    for (const line of head.split('\n')) {
+      const done = /^(Opened|Imported|Updated|Closed|Parked|Reopened) (OT\d+)/.exec(line)
+      const waiting = /^(OT\d+) is waiting/.exec(line)
+      const verb = done?.[1]?.toLowerCase() ?? (waiting ? 'set waiting' : undefined)
+      const named = done?.[2] ?? waiting?.[1]
+
+      if (verb === undefined || named === undefined) {
+        others.push(line)
+      } else {
+        byVerb.set(verb, [...(byVerb.get(verb) ?? []), named])
+      }
+    }
+
+    const changes = [...byVerb].map(([verb, handles]) => `${verb} ${handles.join(', ')}`)
+
+    return `Open Threads: ${[changes.join(', '), ...others].filter(part => part !== '').join(' · ')}`
   }
 
   const ops = (row.input as { ops?: unknown } | null)?.ops

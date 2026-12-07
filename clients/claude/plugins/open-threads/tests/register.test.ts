@@ -863,7 +863,10 @@ test('the tool row says what changed, or names the ops while it runs', () => {
     rowSummary({
       input,
       isRunning: false,
-      output: 'Updated OT5.\nOpened OT6 (open).\n\n<open-threads-register>\n…',
+      output:
+        'Updated OT18.\nClosed OT13.\nUpdated OT15.\nOT9 is waiting.\nOT7: close needs a reason.\n\n<open-threads-register>\n…',
     }),
-  ).toBe('Open Threads: Updated OT5. Opened OT6 (open).')
+  ).toBe(
+    'Open Threads: updated OT18, OT15, closed OT13, set waiting OT9 · OT7: close needs a reason.',
+  )
 })
