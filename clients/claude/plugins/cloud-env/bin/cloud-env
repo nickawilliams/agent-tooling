@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 
 #?/name     cloud-env — Sync Claude Code cloud environments with their definitions
-#?/version  0.5.0
+#?/version  0.6.0
 #?/synopsis cloud-env {list|diff|apply|import} [flags] [name]
 #?/description
  # A definition is a directory named after the environment, holding
  # `environment.yaml` and, optionally, `setup.sh` (the setup script).
- # Definitions live in one place, clients/claude/cloud-environments/
- # in the checkout this plugin runs from, so they are in version
- # control. An operand with a slash is taken as a directory instead.
+ # Like `terraform apply`, it works on the definitions in the current
+ # directory: `cloud-env diff base` reads ./base/. An operand with a
+ # slash is taken as a path to a definition instead. Where the
+ # definitions are kept is up to whoever owns them; this script knows
+ # nothing about it.
  #
  # environment.yaml:
  #
@@ -59,10 +61,6 @@
  ##
 
 set -euo pipefail
-
-PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-readonly PLUGIN_ROOT
-readonly DEFS_ROOT="${PLUGIN_ROOT%/plugins/*}/cloud-environments"
 
 readonly API_URL="https://api.anthropic.com"
 readonly API_ROUTE="/v1/environment_providers"
@@ -378,31 +376,10 @@ cloud-env::_secrets() {
 }
 
 #@/private
- # Print the directory definitions are kept in.
- #
- # It is found beside the plugins directory of the checkout, so it only
- # exists when the plugin runs in place from one. A plugin installed
- # from GitHub is a copy without it.
- #
- # @stdout                 Directory
- # @stderr                 Error when there is no such directory
- #
- # @exit    0              Printed
- # @exit    1              Not running from a checkout
- ##
-cloud-env::_root() {
-  if [[ ! -d "${DEFS_ROOT}" ]]; then
-    cloud-env::_err "no definitions directory at ${DEFS_ROOT};" \
-      "cloud-env has to run from a checkout of its repo"
-    return 1
-  fi
-  printf '%s\n' "${DEFS_ROOT}"
-}
-
-#@/private
  # Print the directory of a definition.
  #
- # @operand <name|dir>     Definition name, or a path containing a slash
+ # @operand <name|dir>     A definition in the current directory, or a
+ #                         path containing a slash
  # @stdout                 Directory
  # @stderr                 Error when there is no such definition
  #
@@ -411,22 +388,17 @@ cloud-env::_root() {
  ##
 cloud-env::_definition() {
   local ref="$1"
-  local root
 
-  if [[ "${ref}" == */* ]]; then
-    if [[ -d "${ref}" ]]; then
-      (cd "${ref}" && pwd -P)
-      return
-    fi
-    cloud-env::_err "no definition directory at ${ref}"
-    return 1
-  fi
-  root="$(cloud-env::_root)" || return 1
-  if [[ -d "${root}/${ref}" ]]; then
-    printf '%s\n' "${root}/${ref}"
+  if [[ -d "${ref}" ]]; then
+    (cd "${ref}" && pwd -P)
     return
   fi
-  cloud-env::_err "no definition named ${ref} in ${root}"
+  if [[ "${ref}" == */* ]]; then
+    cloud-env::_err "no definition directory at ${ref}"
+  else
+    cloud-env::_err "no definition named ${ref} in ${PWD}; run this from" \
+      "the directory that holds your definitions, or give a path"
+  fi
   return 1
 }
 
@@ -992,7 +964,8 @@ cloud-env::apply() {
 }
 
 #@/command/import
- # Write a definition from a live environment.
+ # Write a definition from a live environment, as a directory of that
+ # name in the current directory.
  #
  # Variables and network secrets are written without values, which
  # marks them as managed by hand: nothing from the account lands in the
@@ -1040,7 +1013,7 @@ cloud-env::import() {
   live="$(cloud-env::_api GET "${API_ROUTE}/${id}")" || return 1
   secrets="$(cloud-env::_secrets "${id}")" || return 1
 
-  dir="$(cloud-env::_root)/${name}" || return 1
+  dir="${PWD}/${name}"
   if (( ! force )); then
     for file in environment.yaml setup.sh; do
       if [[ -e "${dir}/${file}" ]]; then

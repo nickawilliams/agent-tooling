@@ -202,7 +202,10 @@ differs for bots and humans.
 ### 3. Evaluate the unresolved threads
 
 Spawn one subagent per **unresolved** thread, **in parallel**, with the
-Agent tool. Pass each one the whole conversation (every comment, in order,
+Agent tool, even when there is only one. Judging a lone thread inline is
+how the step 4 list goes missing: the verdict forms in your reasoning and
+the turn moves straight to the prompt without ever printing it. Pass each
+one the whole conversation (every comment, in order,
 with its author), the file path, line, diff hunk, and the working checkout
 as the repo root, plus this instruction:
 
@@ -228,6 +231,11 @@ Assign each thread a status:
 - Otherwise the subagent's verdict → **fix**, **skip**, or **discuss**
 
 ### 4. Present the item list and prompt
+
+Print the item list as visible response text, before any prompt. This
+holds for a single item too. A verdict reached only in your reasoning is
+not presented: the user sees nothing but the prompt's options, with no
+findings and no recommendation behind them.
 
 List every item, numbered from 1 in thread order:
 
@@ -265,10 +273,13 @@ DISCUSS the key tradeoff or reason.
 **With `--autofix`**, skip the prompt and go to **FIX**. Discuss items stay
 open.
 
-Otherwise ask with `AskUserQuestion`:
+Otherwise ask with `AskUserQuestion`. The question carries a one-line
+digest of the list, so it stands on its own even if the list above it was
+missed: one entry per unresolved item, `N STATUS file:line, heading`,
+separated by semicolons, followed by your recommendation.
 
 ```
-question: "How would you like to proceed?"
+question: "1 FIX package.yaml:116, find the last package commit with --grep; 2 SKIP README.md:40, bash 4 note. Recommend Fix. How would you like to proceed?"
 header: "Next step"
 options:
   - label: "Discuss"
@@ -295,13 +306,16 @@ Routing:
 
 Work through each discuss item **one at a time**:
 
-1. Present it: file and line, the conversation so far (quote the latest
-   comment in full; summarize earlier ones), and the relevant code.
-2. Give your assessment of the tradeoff.
-3. Ask with `AskUserQuestion`:
+1. Present it, as visible response text: file and line, the conversation
+   so far (quote the latest comment in full; summarize earlier ones), and
+   the relevant code.
+2. Give your assessment of the tradeoff, also as visible text, ending in
+   a recommendation.
+3. Ask with `AskUserQuestion`, with the open question and your
+   recommendation in the question itself:
 
    ```
-   question: "<brief summary of the open question>"
+   question: "<brief summary of the open question>. Recommend <fix|skip|defer>: <one-clause reason>."
    header: "Your call"
    options:
      - label: "Fix it"

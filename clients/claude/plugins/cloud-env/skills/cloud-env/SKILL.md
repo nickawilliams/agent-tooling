@@ -3,7 +3,7 @@ name: cloud-env
 description: Sync Claude Code cloud environments (the VM setup behind `claude --cloud` and claude.ai/code sessions) with their definitions in version control. Lists live environments, shows what a definition would change, applies it, or imports a live environment as a new definition. Use when the user asks what a cloud environment is set up with, wants to change its setup script, network access, variables, or network secrets, or wants to capture or create one.
 user-invocable: true
 argument-hint: "[list | diff <name> | apply <name> | import <name>] [flags]"
-allowed-tools: Bash(cloud-env list:*), Bash(cloud-env diff:*)
+allowed-tools: Bash(cloud-env list:*), Bash(cloud-env diff:*), Bash(cd:*)
 ---
 
 Run the `cloud-env` command for the user and report what it says. The
@@ -61,14 +61,20 @@ A definition is a directory named after its environment:
 └── setup.sh           # the setup script
 ```
 
-They all live in `clients/claude/cloud-environments/` in the checkout
-this plugin runs from, which keeps them in version control; `cloud-env
-list` prints each one's directory. The header of `bin/cloud-env`
+Like `terraform apply`, the command works on the definitions in the
+directory it is run from: `cloud-env diff base` reads `./base/`, and
+`import` writes there. A name with a slash is taken as a path, so
+`cloud-env diff path/to/base` works from anywhere. The command doesn't
+know where the user keeps theirs. If they haven't said, look for a
+`cloud-environments` directory in the project and `cd` to it in the
+same Bash call; if there isn't one, ask. The header of `bin/cloud-env`
 documents `environment.yaml` in full; read it before writing one.
 
-That repo is public. A definition's files are not committed for the
-user: after an `import` or an edit, leave the commit to them, and point
-out anything in a setup script or host list that reads as internal.
+Definitions belong in version control, which is the point of them. Say
+so if the directory isn't in a git repository. Don't commit them for
+the user: after an `import` or an edit, leave the commit to them, and
+point out anything in a setup script or host list that reads as
+internal, since the repository may be public.
 
 Things that are easy to get wrong:
 

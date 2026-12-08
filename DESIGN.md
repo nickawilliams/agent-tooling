@@ -361,16 +361,24 @@ clients/claude/
   deterministic, keep secrets out of the transcript, and run from a
   terminal or a scheduled job without Claude. Being shipped in a
   plugin, the script is plain bash with no `module-sh`.
-- **One place for definitions, and no more until it is needed**
-  (decided 2026-12-07). The script finds `cloud-environments/` beside
-  the plugins directory, which works because the plugin runs in place
-  from a local checkout. That keeps every definition in version
-  control, the point of the whole thing. A search path, a private
-  directory per account, and definitions bundled in the plugin were
-  each built and removed the same day: they answered needs that hadn't
-  arrived, and the private directory wasn't in version control at all.
-  The same rule as [Client-first](#client-first) applies: build the
-  general shape when a second real case shows what it is.
+- **The plugin knows nothing about the definitions' home** (decided
+  2026-12-07). Like `terraform apply`, `cloud-env` works on the
+  definitions in the directory it is run from, or on a path. So the
+  plugin stays a generic tool that installs cleanly from the
+  marketplace, and reaches for nothing outside its own directory.
+  Mine sit in `clients/claude/cloud-environments/`, in this repo, so
+  they are in version control.
+- **Two jobs, one repo.** This repo preserves my setup so it can be
+  rebuilt, and it distributes the generic parts through the
+  marketplace. Most content serves both. A cloud environment
+  definition serves only the first: it is specific to an account and
+  pushed out, where everything the marketplace carries is generic and
+  pulled in. The boundary between the two is kept between directories.
+  A search path, a private directory per account, definitions bundled
+  in the plugin, and a script that found the repo's folder by relative
+  path were each built and removed the same day. The same rule as
+  [Client-first](#client-first) applies: build the general shape when
+  a real case shows what it is.
 
 Every file but the README is optional.
 
@@ -489,9 +497,6 @@ Open:
   repo-wide question, tracked with the dispatch on partitioning work
   config; cloud environments follow whatever that settles. Until then,
   look over a definition before committing it.
-- **Installs without a checkout.** A plugin installed from GitHub is a
-  copy without `cloud-environments/`, and `cloud-env` stops with a
-  message there. Fix it when a machine needs it.
 - **Per-account variation.** One definition that differs slightly
   between accounts. Likely the overlay rule from
   [Target layout](#target-layout); decide when a case appears.
