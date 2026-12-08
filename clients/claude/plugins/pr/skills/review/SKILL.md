@@ -1538,6 +1538,36 @@ stage 6 writes it under `pending` and `submit`:
 A body holds one block. Writing a new one replaces the old one and leaves
 the visible part as it was.
 
+### Merge before writing
+
+A write replaces the whole block, and this session's file may be hours
+older than the PR's copy: it was read once at the start of the run, and
+another session may have staged comments or resolved threads since. So
+before every write to a review that already carries a block, read that
+block again, as **Reading it** describes, and merge:
+
+- **Same `reviewed_at` as the file.** It is the same review pass. Copy into
+  the file every `posted` block a finding has on the PR and lacks locally,
+  matching findings by `id`, and set `resolved` to `true` on every
+  `earlier_threads` entry that is `true` on the PR, matching by
+  `thread_id`. Never remove a `posted` block or turn a `resolved` back to
+  `false`. Then write the file's block.
+- **A different `reviewed_at`.** Another session reviewed this commit again
+  and its pass replaced this one. Its record wins: write it over the file,
+  then carry this step's own changes onto it. `resolved` goes by
+  `thread_id`. A `posted` block goes to the finding with the same `file`
+  and claim, judged as **Comments you have already posted** describes; one
+  with no match is dropped from the record, and its comment stays on
+  GitHub, where deduplication will still find it. Say that the record on
+  the PR had been replaced and what was carried over.
+
+Nothing to merge when the review is new, when the block being replaced is a
+holder's, or under `--fresh`, where replacing the block is the point.
+
+This narrows the window to the moment between the read and the write. Two
+sessions writing in that moment can still lose a `posted` block, and the
+matching fallback covers it.
+
 ### Reading it
 
 List your reviews of the live head, oldest first:
@@ -1582,7 +1612,9 @@ read and write; it is never trusted over the PR.
    reconstruct the artifact from the conversation.
 4. **Every change to the file after staging goes to the PR in the same
    step**, as **Writing it** describes: `posted` after the threads are
-   created, `resolved` after threads are resolved. If that write fails, say
+   created, `resolved` after threads are resolved. Each of those writes
+   first takes in what the PR's copy has gained, per **Merge before
+   writing**. If that write fails, say
    so and name what the PR's copy is missing.
 
 Under `--fresh` step 1 is skipped: the run rebuilds, and what it stages
