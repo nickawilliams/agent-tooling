@@ -1,7 +1,7 @@
 ---
 name: sweep
 description: Sweep for pull requests awaiting your review, from a Slack channel and from GitHub review requests, and review the ones you haven't looked at yet with pr:review, staging a pending review on each. Use when asked to sweep PRs, catch up on PRs posted to Slack or requested on GitHub, check the PR channel, or batch review unseen PRs.
-argument-hint: "[slack|github] [--channel=<name>] [--days=<n>] [--limit=<n>] [--comments=<none|post|submit>] [--level=<severity>] [--yes]"
+argument-hint: "[slack|github] [--channel=<name>] [--days=<n>] [--limit=<n>] [--publish=<none|pending|submit>] [--level=<severity>] [--yes]"
 ---
 
 Find pull requests waiting on your review, from a Slack channel and from
@@ -21,7 +21,7 @@ failure worth engineering around.
 | `--channel`  | foreman, else plugin setting | Slack channel to sweep, with or without the leading `#`. Overrides the sources below and is passed to `pr:review`. |
 | `--days`     | 7               | How far back to look for _new_ Slack posts. Bounds Slack discovery only. GitHub requests and resolution in stage 6 ignore it. |
 | `--limit`    | 5               | Most PRs to review in one run. Held-back PRs are named in the digest.                         |
-| `--comments` | `post`          | Passed to `pr:review`. `none` makes the run a dry run.                                        |
+| `--publish`  | `pending`       | Passed to `pr:review`. `none` makes the run a dry run. `--comments` is its old name and still works, with `post` read as `pending`. |
 | `--level`    | `major`         | Passed to `pr:review`.                                                                        |
 | `--yes`      | off             | Skip the confirmation prompt. Scheduled runs pass it.                                         |
 
@@ -139,7 +139,7 @@ Then ask with `AskUserQuestion`. Not in prose, and not by assuming.
   1. `Review all <n>` — Stages a pending review on each. Nothing is
      submitted.
   2. `Dry run` — Reviews and reports, posts nothing. Same as
-     `--comments=none`.
+     `--publish=none`.
   3. `Skip this run` — Nothing is marked, nothing is reviewed.
 
 Keep the list in the printed output rather than in the question text, so it
@@ -162,10 +162,10 @@ prevent, and a scheduled run should be passing `--yes` anyway.
 
 Before reacting or spawning, resolve the posting flags. They apply to every
 review in this run, so ask once here rather than having each subagent
-prompt separately, which they cannot do unattended anyway. If `--comments`
+prompt separately, which they cannot do unattended anyway. If `--publish`
 was not passed, ask with `AskUserQuestion` using the same header, question,
 and options as the `pr:review` skill's stage 6 prompt. If `--level` was not
-passed and `--comments` is not `none`, ask the `--level` question in the
+passed and `--publish` is not `none`, ask the `--level` question in the
 same call, again mirroring `pr:review`. Pass the resolved values explicitly
 to every dispatch below.
 
@@ -194,7 +194,7 @@ flag:
 
 ```
 Run the pr:review skill on <owner>/<repo>#<n>
-with --comments=<value> --level=<value> --watch=off --channel=<channel>.
+with --publish=<value> --level=<value> --watch=off --channel=<channel>.
 ```
 
 When this file was read by path rather than loaded as a plugin skill, as
@@ -204,7 +204,7 @@ case above, and add to each dispatch: `The pr:review skill isn't loaded;
 read <absolute path to review/SKILL.md> and follow it.`
 
 This is not optional. A subagent has nobody at the prompt, so an unflagged
-`pr:review` falls through to `--comments=none`, does the entire review, and
+`pr:review` falls through to `--publish=none`, does the entire review, and
 posts nothing. The run would look successful and land no comments.
 
 Ask each subagent to return only: PR, recommendation, comments staged,
@@ -220,7 +220,7 @@ and the failure is the invoker's to deal with, not the channel's.
 ## 4. Mark resolved reviews
 
 Runs whenever the Slack source is active, including when stage 1 found
-nothing new and under `--comments=none`. It writes no reviews, only
+nothing new and under `--publish=none`. It writes no reviews, only
 reactions, so a dry run still catches up the marks. Skip it when there is
 no channel or only `github` was requested.
 
@@ -275,8 +275,8 @@ One digest, grouped:
 | [`<repo>#<n>`](<pr-url>) <title> | slack / github / both | request-changes / comment / approve-with-nits | `<n> staged` / `<n> posted` / `none` | [<STATUS>: <repo>#<n>](<review-url>) |
 
 PR column: the linked text is `<repo-name>#<pr-number>`, followed by the PR
-title as plain text. Comments column: `<n> staged` under `--comments=post`,
-`<n> posted` under `--comments=submit`, `none` under `--comments=none`.
+title as plain text. Comments column: `<n> staged` under `--publish=pending`,
+`<n> posted` under `--publish=submit`, `none` under `--publish=none`.
 Review column: the review link from `pr:review` (see **The review link**
 under its **Submit** section) when a review was created or appended to,
 `—` when nothing was posted.
@@ -296,6 +296,6 @@ reviewed (Slack only), closed, merged, unreadable.
 channel.
 
 Say the count of reviews left pending and unsubmitted, since nothing in
-this skill submits them unless `--comments=submit` was passed. Submitting
+this skill submits them unless `--publish=submit` was passed. Submitting
 stays a human act by default, and a batch that published reviews on
 colleagues' PRs unattended is the one bad outcome available here.

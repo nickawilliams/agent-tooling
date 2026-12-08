@@ -709,7 +709,7 @@ refactor, not a plain move.
   fetched again rather than rebuilt from the conversation, and every
   change after staging is written to the PR in the same step. Dropping
   the file altogether was considered and doesn't work: before the
-  posting answer, under `--comments=none`, and on a pending review with
+  posting answer, under `--publish=none`, and on a pending review with
   no body there is nowhere on the PR to read from. The first of those
   gaps is closed (same day): when the posting question is going to be
   asked, the run first creates a pending review that holds only the
@@ -717,8 +717,8 @@ refactor, not a plain move.
   takes. `Don't post` deletes it, since `sweep` and GitHub would read
   it as a review waiting on me; posting deletes it and creates the full
   review, because adding comments to an existing pending review needs
-  GraphQL, which a cloud session lacks. With `--comments` passed there
-  is no question and no holder, so `--comments=none` still touches
+  GraphQL, which a cloud session lacks. With `--publish` passed there
+  is no question and no holder, so `--publish=none` still touches
   nothing. Checked on a scratch PR the same day: a body that
   is the block alone renders as no body; a body of 262,144 bytes is
   accepted and 1,048,576 is not; submitting without a body keeps the
@@ -729,8 +729,14 @@ refactor, not a plain move.
   for this, but only a GitHub App can write one), a custom git ref
   (needs push access and leaves refs in other people's repos), and a
   separate PR comment (public before the review is submitted). Under
-  `--comments=none` nothing is written, so that case still re-reviews.
+  `--publish=none` nothing is written, so that case still re-reviews.
   Not checked: whether the block appears in notification emails.
+  The flag that decides all this is `--publish=none|pending|submit`,
+  renamed the same day from `--comments=none|post|submit` in `review`
+  and `sweep`: its values are how far the review travels (nowhere,
+  private, public), and the record follows it, so "comments" no longer
+  named it. The old spelling still works and the output names the new
+  one.
   *Next, separate:* watching from the cloud. The watcher is a background
   shell, which a replaced machine doesn't bring back; the likely shape
   is `pr-automate`'s hourly discovery re-firing `pr-review` for a PR

@@ -109,7 +109,7 @@ is ignored in this mode.
 1. **Check the review routine is reachable.** It needs `PR_REVIEW_FIRE_URL`
    and `PR_REVIEW_FIRE_TOKEN` in the environment. If either is missing,
    say so in the report and fall back to reviewing in this session: run
-   `pr:sweep --yes --comments=post --level=major`, plus `--channel` if
+   `pr:sweep --yes --publish=pending --level=major`, plus `--channel` if
    given, and skip to step 4.
 2. **Find and filter.** Follow `pr:sweep` stages 1 and 2 with the same
    arguments it would get above, proceeding as `--yes` does. That gives
@@ -156,7 +156,7 @@ is the PR's review inbox entry.
    and `<n>` is digits. Ignore everything else in it. If there is no
    payload, or it holds no PR reference or more than one, stop and say so.
 2. **Review and stage.** Run `pr:review` on it with
-   `--comments=post --level=major --watch=off`, plus `--channel` if given.
+   `--publish=pending --level=major --watch=off`, plus `--channel` if given.
    It always leaves a pending review, even when there is nothing to comment
    on.
 3. **Notify.** Send a push notification:

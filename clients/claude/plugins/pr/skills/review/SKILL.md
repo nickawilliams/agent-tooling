@@ -1,7 +1,7 @@
 ---
 name: review
 description: Review a pull request. Use when the user runs /pr:review, asks to review a PR, or wants feedback on changes in a pull request.
-argument-hint: "[pr-number | repo#n | owner/repo#n | pr-url] [--issue=<key>] [--channel=<name>] [--comments=<none|post|submit>] [--level=<severity>] [--watch=<off|on>] [--fresh]"
+argument-hint: "[pr-number | repo#n | owner/repo#n | pr-url] [--issue=<key>] [--channel=<name>] [--publish=<none|pending|submit>] [--level=<severity>] [--watch=<off|on>] [--fresh]"
 ---
 
 Review pull request $ARGUMENTS and produce a review in two stages: build a
@@ -41,7 +41,7 @@ all settled the same way, and a new one should follow this pattern rather than
 inventing its own.
 
 **One decision, one argument, one enum.** Each decision gets a single flag
-whose values are its complete set of outcomes: `--comments=none|post|submit`,
+whose values are its complete set of outcomes: `--publish=none|pending|submit`,
 not a scatter of booleans. Three booleans across two decisions can be combined
 into states that mean nothing, and there is no honest way to spell "leave this
 one to me" when absence is already load-bearing.
@@ -505,15 +505,15 @@ submits under, since GitHub rejects self-approval — see the mapping in stage 6
 
 ### Hold the record while the posting question is open
 
-When `--comments` was not passed and the question will really be asked, the
+When `--publish` was not passed and the question will really be asked, the
 findings would otherwise sit only in the scratchpad from here until the
 answer, which can be hours away and, in a cloud session, on the far side of
 a replaced machine. So put the record on the PR now, privately, before
 rendering the report.
 
-Skip this whenever no question is coming: `--comments` was passed, with any
+Skip this whenever no question is coming: `--publish` was passed, with any
 value, or `AskUserQuestion` is unavailable and the run takes `none`. Under
-`--comments=none` nothing touches GitHub and the record stays in the file.
+`--publish=none` nothing touches GitHub and the record stays in the file.
 
 Skip it too when this run read its record from the PR. A review of yours on
 this commit already carries it, and a holder beside a submitted review would
@@ -607,16 +607,20 @@ Skip the hedging and the compliments. State each finding once and stop.
 
 ## 6. Post the review
 
-`--comments` decides what reaches GitHub. When it was not passed, it is asked
+`--publish` decides what reaches GitHub. When it was not passed, it is asked
 under **The prompt** below, once the report is on screen and never at
 invocation, so the user is deciding whether to post *these* findings rather
 than answering in the abstract.
 
-| `--comments` | Effect |
+| `--publish` | Effect |
 | --- | --- |
 | `none` | Ends at the rendered report. Nothing touches GitHub. |
-| `post` | Findings become inline comments on a pending review, visible only to you. Appends to your open review on that PR if one exists. |
+| `pending` | Findings become inline comments on a pending review, visible only to you. Appends to your open review on that PR if one exists. |
 | `submit` | Stages, then publishes. Everyone is notified at once and it cannot be undone. |
+
+`--comments` is the flag's old name, and `post` the old name of `pending`.
+When `--comments=<value>` is passed, act on it as `--publish`, reading `post`
+as `pending`, and say once in the output that the flag is now `--publish`.
 
 ### Which findings become comments
 
@@ -631,8 +635,8 @@ body instead.
 | `minor` | blockers, majors, minors |
 | `nit` | everything |
 
-Unset, it rides in the same call as the `--comments` question, as the second
-of the two. It is dropped when `--comments=none` arrived as a flag: nothing is
+Unset, it rides in the same call as the `--publish` question, as the second
+of the two. It is dropped when `--publish=none` arrived as a flag: nothing is
 being posted, and that is knowable before the prompt is built. When the
 *answer* turns out to be `Don't post`, the threshold answer is discarded
 without comment.
@@ -677,7 +681,7 @@ the artifact.
 All open decisions go in one `AskUserQuestion` call, up to three questions.
 They render as tabs, so posting, threshold, and watching are settled in a
 single interaction. Include only what is still open: a flag-supplied value is
-never asked, and the threshold is dropped when `--comments=none` came in as a
+never asked, and the threshold is dropped when `--publish=none` came in as a
 flag or when every level yields the same total. The watch question has its own
 drop rules, under the third question.
 
@@ -706,11 +710,11 @@ First question:
 - question: `Post this review to GitHub?`
 - options, in this order:
   1. `Don't post` — Ends at the report above. Nothing is posted.
-     `--comments=none`.
+     `--publish=none`.
   2. `Stage as pending` — Stages <n> comments on a review only you can see.
-     Reversible. `--comments=post`.
+     Reversible. `--publish=pending`.
   3. `Stage and submit (<event>)` — Publishes it. Notifies everyone at once and
-     cannot be undone. `--comments=submit`. Substitute the event derived above
+     cannot be undone. `--publish=submit`. Substitute the event derived above
      for `<event>`.
 
   When `earlier_threads` has addressed entries, add
@@ -772,7 +776,7 @@ Third question:
 Ask it when there is a review to follow up on, from either of two sources:
 
 - **This run.** The derived event is `REQUEST_CHANGES` or `COMMENT`, and the
-  review may be submitted: `--comments=none` and `--comments=post` did not
+  review may be submitted: `--publish=none` and `--publish=pending` did not
   come in as flags.
 - **An earlier run.** Your latest submitted review on the PR is
   `CHANGES_REQUESTED` or `COMMENTED`. This covers a re-run on a PR you have
@@ -796,7 +800,7 @@ qualifies, the watch answer stands whatever the first answer was.
 
 A watch started on an earlier review has no posting choice from round one to
 carry forward, since this run may have answered `Don't post`. Its rounds post
-with `--comments=submit` and the level chosen in this run, `major` if none
+with `--publish=submit` and the level chosen in this run, `major` if none
 was. Say so in the `Yes` option's description when this is the case.
 
 Option one of the first question leads because it is what an unattended run
@@ -805,7 +809,7 @@ that will actually apply: the `--level` flag when one was passed, otherwise the
 `major` default. It is therefore exact whenever the second tab is left alone,
 and the second tab is where the other levels' counts are shown.
 
-Everything below runs only under `post` and `submit`.
+Everything below runs only under `pending` and `submit`.
 
 ### Preconditions
 
@@ -1009,7 +1013,7 @@ the review of this commit is already on the PR, link it, and stop.
 
 A pending review is the record that this commit was reviewed. Without one,
 `pr:sweep` sees a requested PR with no review of yours and reviews it again
-on every run. Under `--comments=submit`, the same body is what gets
+on every run. Under `--publish=submit`, the same body is what gets
 published with the event.
 
 ### Stage: a pending review already exists
@@ -1104,7 +1108,7 @@ empty body cannot be given one: `updatePullRequestReview` rejects it with
 `Could not edit a review with a missing body`. The body has to be supplied on
 the submit call instead.
 
-Under `--comments=post` against a bodyless pending review, neither the
+Under `--publish=pending` against a bodyless pending review, neither the
 unanchored findings nor the record will reach GitHub until the review is
 submitted. Say so, and keep the prepared body in the artifact for whenever the
 review is submitted. Until then a new session finds no record and reviews the
@@ -1120,14 +1124,14 @@ block is not part of that comparison: replace it without asking.
 Staging is private; submitting is not, and it cannot be reversed. Deleting
 comments afterward does not recall the notifications.
 
-Under `--comments=post`, stop here. Report the review URL, how many comments
+Under `--publish=pending`, stop here. Report the review URL, how many comments
 were staged, how many were skipped as already present, how many fell below
 `--level`, and that the review stays pending until submitted. The review URL
 is `https://github.com/<owner>/<repo>/pull/<n>#pullrequestreview-<review_id>`
 (use the numeric `id` from the review creation response, not the node_id).
 Always end the response with it as the review link described below.
 
-Under `--comments=submit`, publish it. The decision was already made, by flag
+Under `--publish=submit`, publish it. The decision was already made, by flag
 or at the prompt, so do not ask a second time:
 
 ```bash
@@ -1166,8 +1170,8 @@ markdown link on its own line, in this form:
 ```
 
 `<repo>` is the bare repository name, without the owner. `<STATUS>` is the
-review's GitHub state after this run: `PENDING` under `--comments=post`, and
-under `--comments=submit` the state the submitted event produces, `APPROVED`,
+review's GitHub state after this run: `PENDING` under `--publish=pending`, and
+under `--publish=submit` the state the submitted event produces, `APPROVED`,
 `CHANGES_REQUESTED`, or `COMMENTED`. For example:
 
 ```
@@ -1177,15 +1181,15 @@ under `--comments=submit` the state the submitted event produces, `APPROVED`,
 Once the submit call succeeds, set the Slack post's outcome reaction from
 the event, as **The Slack post** describes. Do it before resolving threads
 and before starting a watcher, so a Slack failure is reported in this
-response rather than lost behind them. Under `post`, the post keeps
+response rather than lost behind them. Under `pending`, the post keeps
 `:eyes:` alone: a pending review is not an outcome anyone in the channel
 can see.
 
 ### Resolve addressed threads
 
-Under `post` and `submit`, resolve every `addressed` entry in
+Under `pending` and `submit`, resolve every `addressed` entry in
 `earlier_threads` as **Threads from earlier reviews** describes. Do it after
-staging under `post` and after submitting under `submit`, so a failed post
+staging under `pending` and after submitting under `submit`, so a failed post
 leaves the threads as they were. Under `none`, nothing touches GitHub: the
 report lists them and stops. Report how many threads were resolved, and how
 many of those got a reply.
@@ -1282,7 +1286,7 @@ network blip does not read as a closed PR.
    so no text matching is needed for those.
 4. Resolve the `addressed` ones the same way. Leave `open` threads untouched:
    the comment already says what is wrong.
-5. Post with the `--comments` and `--level` chosen in round one. Do not prompt
+5. Post with the `--publish` and `--level` chosen in round one. Do not prompt
    again; the watch answer covered every round. Submit only when there is
    something to say: new comments, or a recommendation that changed since the
    last submitted review. Replies alone do not justify an empty review.
@@ -1430,7 +1434,7 @@ it can be removed by hand. Two outcome reactions on one post is worse than
 one, but a post that still says `:pr-changes-requested:` after an
 approval is worse than both.
 
-Under `--comments=post` and `--comments=none`, nothing here runs. A pending
+Under `--publish=pending` and `--publish=none`, nothing here runs. A pending
 review is not an outcome anyone in the channel can see, and the post stays
 at `:eyes:` until something is submitted, by this skill or by hand on
 GitHub. `pr:sweep` catches up posts whose reviews were submitted outside
@@ -1503,7 +1507,7 @@ commit again.
 ### Writing it
 
 Stage 4 writes it once, to hold it while the posting question is open, and
-stage 6 writes it under `post` and `submit`:
+stage 6 writes it under `pending` and `submit`:
 
 - **A new review.** The block goes in the `body` of the payload, after the
   visible part. For a holder, the block is the whole body.
@@ -1599,7 +1603,7 @@ do the right thing without being told.
 A run that ends at `none`, by flag or by answering `Don't post`, leaves no
 record on the PR, so a new session reviews that commit again.
 
-Changing only `--level` or `--comments` on a re-run is the case this is for.
+Changing only `--level` or `--publish` on a re-run is the case this is for.
 Both are applied at render and post time, so neither invalidates the artifact.
 
 ### Comments you have already posted
@@ -1721,7 +1725,7 @@ noise. Set `commit_referenced` from that check.
 Resolving is reversible, unlike submitting, and the earlier review already
 notified everyone. So it rides on the posting answer and does not get a
 prompt of its own. The `Posting` options name the count: append
-`Resolves <m> addressed threads.` to the `post` and `submit` descriptions when
+`Resolves <m> addressed threads.` to the `pending` and `submit` descriptions when
 `<m>` is above zero.
 
 An `addressed` mark is a judgment that the defect is gone, made by the same
