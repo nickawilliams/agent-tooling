@@ -695,6 +695,31 @@ refactor, not a plain move.
   open`, since `gh pr view` with no number falls back to a merged or
   closed PR, the pitfall `make-it-so` already names.
 
+- `review` keeps its record on the PR (2026-12-08). The JSON artifact
+  used to live only in the session scratchpad, so a new session, or a
+  cloud session whose machine was replaced, reviewed the same commit
+  again. It now also rides in the body of my own review of that commit,
+  pending or submitted, as one line of JSON in an HTML comment
+  (`<!-- pr-review-record v1`), and a run looks there after its own
+  scratchpad before reviewing. The review's `commit_id` keys it, so each
+  watch round's review carries its own record. The scratchpad file stays
+  as the working copy. Checked on a scratch PR the same day: a body that
+  is the block alone renders as no body; a body of 262,144 bytes is
+  accepted and 1,048,576 is not; submitting without a body keeps the
+  existing one; a pending review with no body can't be given one until
+  submit. Hidden is not private: once submitted, anyone who can read the
+  PR can read the block through the API, findings below `--level`
+  included. Considered instead: a check run's `output` (the field meant
+  for this, but only a GitHub App can write one), a custom git ref
+  (needs push access and leaves refs in other people's repos), and a
+  separate PR comment (public before the review is submitted). Under
+  `--comments=none` nothing is written, so that case still re-reviews.
+  Not checked: whether the block appears in notification emails.
+  *Next, separate:* watching from the cloud. The watcher is a background
+  shell, which a replaced machine doesn't bring back; the likely shape
+  is `pr-automate`'s hourly discovery re-firing `pr-review` for a PR
+  whose head has moved past my last non-approving review.
+
 Phases, each committed to `main` on its own and leaving things working:
 
 1. **Move `review`.** *Done 2026-10-28.* Root `marketplace.json`,
