@@ -685,6 +685,14 @@ never asked, and the threshold is dropped when `--publish=none` came in as a
 flag or when every level yields the same total. The watch question has its own
 drop rules, under the third question.
 
+Drop the posting and threshold questions when the record was read from a
+submitted review of this commit, you have no pending review on the PR, and
+every finding that can be anchored already has a `posted` block. Nothing is
+left to post at any level: say above the report that this commit's review is
+already submitted, link it, and end at the report. When some findings were
+held back by an earlier `--level`, ask as usual, and say in the posting
+question that a review of this commit is already submitted.
+
 Never drop individual levels from the threshold question, even when a level
 adds nothing. The options mirror the flag values, a zero is itself
 information, and pruning can leave fewer than the two options the tool
@@ -1094,8 +1102,9 @@ without this step nothing on disk answers "what did we actually post". Append a
 
 `posted` is the artifact's only mutable part. It records where a finding went
 rather than what it says, so writing it back does not make the review itself
-non-deterministic. A re-run in the same session then skips on `posted` alone
-and never has to match text.
+non-deterministic. A re-run then skips on `posted` alone and never has to
+match text. That holds in any session, since the blocks travel with the
+record on the PR.
 
 Once every thread is created, write the record on the PR again so it carries
 the `posted` blocks too, as **The record on the PR** describes. One write
@@ -1636,11 +1645,17 @@ gh api --paginate repos/<owner>/<repo>/pulls/<n>/comments \
 
 Combine that with the pending review's own comments, which are not public and
 so do not appear in the PR-wide list. Read those over GraphQL, per the append
-branch in stage 6: the REST listing reports their `line` as null.
+branch in stage 6: the REST listing reports their `line` as null. Where
+GraphQL is unavailable, as in a cloud session, use the REST listing under
+`reviews/<review_id>/comments` anyway: it still gives each comment's `path`
+and `body`, which is what the match keys on.
 
-A run that has already staged comments records where each one landed, so a
-re-run within the session needs no matching at all. See **Record what was
-posted** below.
+A run that has already staged comments records where each one landed, and
+the record on the PR carries that to later sessions, so a re-run needs no
+matching for those. Matching is the fallback for a finding with no `posted`
+block whose comment exists all the same, which is what a run interrupted
+between creating its threads and writing `posted` back leaves behind. See
+**Record what was posted** above.
 
 Counting a resolved thread as already-commented is deliberate. It means a
 regression at exactly the same line goes unremarked, which is the rarer and

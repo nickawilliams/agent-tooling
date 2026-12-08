@@ -94,7 +94,9 @@ For each PR, two cheap checks before spending a subagent:
 ```bash
 gh pr view <owner>/<repo>#<n> --json state,isDraft,headRefOid
 gh api repos/<owner>/<repo>/pulls/<n>/reviews \
-  --jq '[.[] | select(.user.login == "'"$(gh api user --jq .login)"'") | .state]'
+  --jq '[.[] | select(.user.login == "'"$(gh api user --jq .login)"'")
+        | {id, state, record_only: ((.body // "")
+            | startswith("<!-- pr-review-record v1"))}]'
 ```
 
 Skip, recording the reason, when:
@@ -102,7 +104,12 @@ Skip, recording the reason, when:
 - the PR is closed, merged, or unreadable;
 - it is a draft;
 - you have a `PENDING` review on it. A previous sweep staged it and it is
-  waiting for you to submit;
+  waiting for you to submit. A **holder** is not one: a pending review
+  marked `record_only` above that also has no comments
+  (`gh api repos/<owner>/<repo>/pulls/<n>/reviews/<id>/comments --jq length`
+  is 0) is what a `pr:review` run leaves when it was interrupted before its
+  posting question was answered. Review that PR; `pr:review` reuses the
+  holder's findings or, if the PR has moved, deletes it;
 - it came **only from Slack** and you have any submitted review on it.
   Skipping on any review of yours means a clean PR you never approved comes
   back next sweep, which is the correct nudge: go approve it.
