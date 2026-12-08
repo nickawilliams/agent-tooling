@@ -503,6 +503,56 @@ carries whether it should land.
 `comment` is an event, not a recommendation. It is what a self-authored PR
 submits under, since GitHub rejects self-approval — see the mapping in stage 6.
 
+### Hold the record while the posting question is open
+
+When `--comments` was not passed and the question will really be asked, the
+findings would otherwise sit only in the scratchpad from here until the
+answer, which can be hours away and, in a cloud session, on the far side of
+a replaced machine. So put the record on the PR now, privately, before
+rendering the report.
+
+Skip this whenever no question is coming: `--comments` was passed, with any
+value, or `AskUserQuestion` is unavailable and the run takes `none`. Under
+`--comments=none` nothing touches GitHub and the record stays in the file.
+
+Look for a pending review of yours, with the query under **Preconditions**
+in stage 6:
+
+- **None.** Create one that holds the record and nothing else: `commit_id`,
+  a `body` that is the block from **The record on the PR** alone, no
+  `comments`, and no `event`. This is a **holder**.
+- **One that has a body.** Put the block in that body, leaving its visible
+  part as it was. It is your review, not a holder.
+- **One with no body.** It cannot take the block. Say so, and carry on with
+  the file alone.
+
+A holder is recognized by what it is, not by remembering that this run made
+it, so a later session treats it the same way: a pending review of yours
+with no comments, whose body is the block and nothing else. Count its
+comments over REST, where a pending review's comments are listed even
+though their lines read as null:
+
+```bash
+gh api repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/comments \
+  --jq length
+```
+
+What happens to a holder depends on the answer:
+
+- **`Don't post`.** Delete it, with the `DELETE` call under **A pending
+  review older than the current head**. Left in place, it would tell
+  `pr:sweep` and GitHub that a review is waiting on you. A review that was
+  already yours keeps its block.
+- **`Stage as pending` or `Stage and submit`.** Delete it, then stage as
+  **Stage: no pending review yet** describes, which puts the block in the
+  new review's body. Replacing it is deliberate: adding comments to an
+  existing pending review needs GraphQL, which a cloud session does not
+  have, and a holder has nothing to lose.
+
+Check that it is still a holder before deleting it. If a comment was added
+to it by hand while the question was open, it is now your review: leave it,
+and stage through **Stage: a pending review already exists**.
+
 ## 5. Render the report
 
 Render from the artifact only. Introduce no finding, caveat, or
@@ -651,7 +701,7 @@ First question:
 - header: `Posting`
 - question: `Post this review to GitHub?`
 - options, in this order:
-  1. `Don't post` — Ends at the report above. Nothing reaches GitHub.
+  1. `Don't post` — Ends at the report above. Nothing is posted.
      `--comments=none`.
   2. `Stage as pending` — Stages <n> comments on a review only you can see.
      Reversible. `--comments=post`.
@@ -778,7 +828,9 @@ gh api repos/<owner>/<repo>/pulls/<n>/reviews \
 
 GitHub allows only one pending review per user per PR and rejects a second with
 a 422, so this determines which path to take: create a new review when there is
-none, add to the existing one when there is.
+none, add to the existing one when there is. A holder from stage 4 counts as
+none: delete it first, as **Hold the record while the posting question is
+open** describes.
 
 ### Validate every anchor first
 
@@ -1441,10 +1493,11 @@ commit again.
 
 ### Writing it
 
-Stage 6 writes it, so only under `post` and `submit`:
+Stage 4 writes it once, to hold it while the posting question is open, and
+stage 6 writes it under `post` and `submit`:
 
 - **A new review.** The block goes in the `body` of the payload, after the
-  visible part.
+  visible part. For a holder, the block is the whole body.
 - **A pending review that has a body.** Replace the body with its visible
   part followed by the new block:
 
@@ -1498,9 +1551,9 @@ read and write; it is never trusted over the PR.
    of yours on the live head carries a record that passes the checks above,
    write it over `review-pr-<n>.json`, whatever the file held.
 2. **A file left by an earlier run is used only when the PR has no record
-   for that head**, and its `pr.head_sha` matches. That happens when nothing
-   was staged (`--comments=none`), when the pending review had no body to
-   put it in, and when the block was left out for size.
+   for that head**, and its `pr.head_sha` matches. That happens when the
+   run ended at `none`, when the pending review had no body to put it in,
+   and when the block was left out for size.
 3. **When a step needs the file and it is gone, do step 1 again.** A cloud
    session's machine can be replaced between turns, taking the scratchpad
    with it. If the PR has no record either, rebuild from stage 1. Never
@@ -1534,9 +1587,8 @@ Any other case rebuilds: no record in either place, a record that fails its
 checks, or a sha that has moved. This is what makes a re-run after new commits
 do the right thing without being told.
 
-A record reaches the PR only when a review is staged, so a run under
-`--comments=none` leaves nothing for another session to find, and a new
-session reviews that commit again.
+A run that ends at `none`, by flag or by answering `Don't post`, leaves no
+record on the PR, so a new session reviews that commit again.
 
 Changing only `--level` or `--comments` on a re-run is the case this is for.
 Both are applied at render and post time, so neither invalidates the artifact.
@@ -1602,6 +1654,10 @@ gh api -X DELETE repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>
 
 Never do this to fix wording, and never without asking: it destroys any comment
 the user staged by hand.
+
+A holder is the exception. It has no comments to destroy, and its record is
+of a commit that is no longer head, so delete it without asking and say that
+you did.
 
 ### Threads from earlier reviews
 

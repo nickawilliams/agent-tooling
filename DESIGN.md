@@ -710,7 +710,16 @@ refactor, not a plain move.
   change after staging is written to the PR in the same step. Dropping
   the file altogether was considered and doesn't work: before the
   posting answer, under `--comments=none`, and on a pending review with
-  no body there is nowhere on the PR to read from. Checked on a scratch PR the same day: a body that
+  no body there is nowhere on the PR to read from. The first of those
+  gaps is closed (same day): when the posting question is going to be
+  asked, the run first creates a pending review that holds only the
+  block, a *holder*, so the findings survive however long the answer
+  takes. `Don't post` deletes it, since `sweep` and GitHub would read
+  it as a review waiting on me; posting deletes it and creates the full
+  review, because adding comments to an existing pending review needs
+  GraphQL, which a cloud session lacks. With `--comments` passed there
+  is no question and no holder, so `--comments=none` still touches
+  nothing. Checked on a scratch PR the same day: a body that
   is the block alone renders as no body; a body of 262,144 bytes is
   accepted and 1,048,576 is not; submitting without a body keeps the
   existing one; a pending review with no body can't be given one until
