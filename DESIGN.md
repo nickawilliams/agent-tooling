@@ -298,7 +298,7 @@ Two things read this repo, and the layout has to serve both:
     shows, and user settings aren't read at all. What works, tested
     2026-11-04 in three sessions on an Anthropic-hosted environment: a
     custom environment's setup script running
-    `clients/claude/cloud-environments/base/setup.sh` (then
+    `clients/claude/plugins/cloud-env/environments/base/setup.sh` (then
     `clients/claude/scripts/cloud-setup`). The script runs as root with
     `HOME=/root`, `claude` on `PATH`, and `CLAUDE_CODE_REMOTE=true`;
     the session runs as the same user, so what the script installs
@@ -343,14 +343,13 @@ forget between visits. Each one gets a **definition** here, and the
 `cloud-env` plugin pushes it to the live environment.
 
 ```
-clients/claude/
-├── cloud-environments/<name>/   # the definitions, one directory each
-│   ├── README.md                #   what it is for, what uses it
-│   ├── environment.yaml         #   description, network, variables, secrets
-│   └── setup.sh                 #   the setup script
-└── plugins/cloud-env/
-    ├── bin/cloud-env            # the engine: list, diff, apply, import
-    └── skills/cloud-env/        # /cloud-env, a thin layer that runs it
+clients/claude/plugins/cloud-env/
+├── bin/cloud-env            # the engine: list, diff, apply, import
+├── skills/cloud-env/        # /cloud-env, a thin layer that runs it
+└── environments/<name>/     # the definitions
+    ├── README.md            #   what it is for, what uses it
+    ├── environment.yaml     #   description, network, variables, secrets
+    └── setup.sh             #   the setup script
 ```
 
 - **A plugin, with the script as the engine** (2026-12-07). The plugin
@@ -361,24 +360,27 @@ clients/claude/
   deterministic, keep secrets out of the transcript, and run from a
   terminal or a scheduled job without Claude. Being shipped in a
   plugin, the script is plain bash with no `module-sh`.
-- **The plugin knows nothing about the definitions' home** (decided
-  2026-12-07). Like `terraform apply`, `cloud-env` works on the
-  definitions in the directory it is run from, or on a path. So the
-  plugin stays a generic tool that installs cleanly from the
-  marketplace, and reaches for nothing outside its own directory.
-  Mine sit in `clients/claude/cloud-environments/`, in this repo, so
-  they are in version control.
-- **Two jobs, one repo.** This repo preserves my setup so it can be
-  rebuilt, and it distributes the generic parts through the
-  marketplace. Most content serves both. A cloud environment
-  definition serves only the first: it is specific to an account and
-  pushed out, where everything the marketplace carries is generic and
-  pulled in. The boundary between the two is kept between directories.
-  A search path, a private directory per account, definitions bundled
-  in the plugin, and a script that found the repo's folder by relative
-  path were each built and removed the same day. The same rule as
-  [Client-first](#client-first) applies: build the general shape when
-  a real case shows what it is.
+- **The plugin is the container** (decided 2026-12-07). Definitions
+  live in the plugin's `environments/`, by the rule under
+  [Open questions](#open-questions) that an item stays inside its
+  plugin unless it is portable or shared: nothing but `cloud-env`
+  reads them, and Claude Code has no native way to load one, so a
+  top-level kind would have a single plugin as its only reader. A bare
+  name resolves there; an operand with a slash is a path, which is the
+  way out when definitions get another home. They would become a kind
+  of their own if Anthropic ships a native format or a second consumer
+  (Quartermaster, say) appears.
+- **What was tried first.** A top-level `cloud-environments/` kind, a
+  search path, a private directory per account, and a script that
+  found the repo's folder by relative path were each built and removed
+  the same day. The per-account directory wasn't in version control,
+  and the relative lookup broke installs from the marketplace. The
+  same rule as [Client-first](#client-first) applies: build the
+  general shape when a real case shows what it is.
+- **Account-specific content is still an open, repo-wide matter.** A
+  definition is specific to my accounts, and this repo is otherwise
+  generic tooling. That is the same tension the `work` plugin has, and
+  it is settled with it (see *Work-only definitions* below), not here.
 
 Every file but the README is optional.
 

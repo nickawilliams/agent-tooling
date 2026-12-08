@@ -18,7 +18,6 @@ agent-tooling/
 │   └── instructions/       # client-neutral AGENTS.md, linked as each config dir's CLAUDE.md
 ├── clients/
 │   └── claude/             # everything for Claude Code
-│       ├── cloud-environments/ # cloud environment definitions, synced by the cloud-env plugin
 │       ├── hooks/          #   linked hooks, each with a settings fragment merged into the config dir
 │       ├── output-styles/  #   linked output styles
 │       ├── plugins/        #   plugins, installed from the marketplace
@@ -176,15 +175,15 @@ and `claude plugin test` on its folder.
 ## Cloud environments
 
 The `cloud-env` plugin keeps Claude Code cloud environments in version
-control. Each directory under `clients/claude/cloud-environments/`
-defines one: a `README.md` saying what it is for, an `environment.yaml`,
-and a `setup.sh` script. Its `cloud-env` command syncs a definition with the
+control. Each directory under the plugin's `environments/` defines one:
+a `README.md` saying what it is for, an `environment.yaml`, and a
+`setup.sh` script. Its `cloud-env` command syncs a definition with the
 live environment of the same name. In a session, `/cloud-env diff base`
 runs it, or ask in words; the command is on the Bash tool's `PATH` while
 the plugin is enabled. From a terminal it is
-`clients/claude/plugins/cloud-env/bin/cloud-env`. Like `terraform
-apply`, it works on the definitions in the directory it is run from, or
-takes a path:
+`clients/claude/plugins/cloud-env/bin/cloud-env`. A bare name is one of
+the plugin's definitions; a name with a slash is a path to one kept
+elsewhere:
 
 ```bash
 cloud-env list                   # live environments and their definitions
@@ -224,8 +223,7 @@ its value can't be read back: `--rotate` rewrites them all and
 It acts on the account the active config dir is signed in to
 (`CLAUDE_CONFIG_DIR`, else `~/.claude`) and prints which one before doing
 anything. Nothing is stored locally: the directory name is the
-environment's name. The plugin knows nothing about where definitions
-are kept; mine are in `clients/claude/cloud-environments/`.
+environment's name.
 
 The script uses the undocumented API behind claude.ai/code, so it may
 need fixing when that changes. Creating an environment (`apply
@@ -281,8 +279,7 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
    `claude --cloud` uses it:
 
    ```bash
-   cd clients/claude/cloud-environments
-   ../plugins/cloud-env/bin/cloud-env apply --create base
+   clients/claude/plugins/cloud-env/bin/cloud-env apply --create base
    ```
 
    Its setup script installs the marketplace and the `auto-title`,
