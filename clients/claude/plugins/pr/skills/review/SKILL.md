@@ -1014,6 +1014,9 @@ review, with a short body so GitHub accepts it:
 <If findings fell below --level: "<k> minor or nit notes not posted.">
 ```
 
+That short text is the visible part; the record block still follows it, so
+a clean review is found by the next session like any other.
+
 Not when a review of yours already exists on this commit, pending or
 submitted, which is the usual case when the record was read back from the PR
 and everything in it is already posted. There is then nothing to do: say that
