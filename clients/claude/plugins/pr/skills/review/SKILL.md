@@ -515,6 +515,10 @@ Skip this whenever no question is coming: `--comments` was passed, with any
 value, or `AskUserQuestion` is unavailable and the run takes `none`. Under
 `--comments=none` nothing touches GitHub and the record stays in the file.
 
+Skip it too when this run read its record from the PR. A review of yours on
+this commit already carries it, and a holder beside a submitted review would
+only be a second, empty review.
+
 Look for a pending review of yours, with the query under **Preconditions**
 in stage 6:
 
@@ -997,6 +1001,11 @@ review, with a short body so GitHub accepts it:
 **Recommended: <Approve | Comment>.** <One-sentence summary.>
 <If findings fell below --level: "<k> minor or nit notes not posted.">
 ```
+
+Not when a review of yours already exists on this commit, pending or
+submitted, which is the usual case when the record was read back from the PR
+and everything in it is already posted. There is then nothing to do: say that
+the review of this commit is already on the PR, link it, and stop.
 
 A pending review is the record that this commit was reviewed. Without one,
 `pr:sweep` sees a requested PR with no review of yours and reviews it again
