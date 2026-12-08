@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 #?/name     check — Exercise the slug rules and the title format
-#?/version  1.4.0
-#?/synopsis check [slug|format|override|cache|branch|model]
+#?/version  1.5.0
+#?/synopsis check [slug|format|override|cache|branch|plugins|model]
 #?/description
  # Table-driven checks for the plugin script beside this file. `slug`
  # runs the fallback slug rule over known titles, `format` feeds
@@ -12,8 +12,10 @@
  # a stub `claude` on PATH: the lookup, the answer check, the cache,
  # the budget, and the hook path, with no API call. `branch` feeds
  # `index` the session start of a `/branch` over stub transcripts and
- # reads the branch's title back. Bare `check` runs those five with the
- # model off, so they are deterministic. `model`
+ # reads the branch's title back. `plugins` feeds `index` plugin lists
+ # from a stub `claude`, one of them holding a built-in plugin with no
+ # path on disk. Bare `check` runs those six with the model off, so
+ # they are deterministic. `model`
  # makes one real call and checks its shape and the cache hit; it needs
  # a login and is run on its own. There is no harness in the repo yet,
  # so this runs by hand.
@@ -431,6 +433,89 @@ check::branch() {
   (( CHECK_FAILED == 0 ))
 }
 
+#@/private
+ # Run `index` over a stubbed plugin list and print the index it wrote.
+ #
+ # The stub `claude` on PATH prints the given list for any call. The
+ # hook runs from `<dir>/cwd`, so a listed plugin whose path resolves
+ # to the working directory shows up in the index.
+ #
+ # @operand <dir>          Holds the stub, the working directory, the data
+ # @operand <session>      Session id, which names the index file
+ # @operand <list>         File holding the plugin list JSON
+ #
+ # @stdout                 The index file's JSON, or nothing
+ ##
+check::_indexed() {
+  local dir="${1}" session="${2}" list="${3}"
+
+  ( cd "${dir}/cwd" && jq -nc --arg session "${session}" \
+      '{session_id: $session, source: "startup", cwd: "/"}' \
+      | PATH="${dir}/bin:${PATH}" STUB_LIST="${list}" \
+        CLAUDE_PLUGIN_ROOT="${CHECK_PLUGIN}" \
+        CLAUDE_PLUGIN_DATA="${dir}/data" "${CHECK_SCRIPT}" index ) \
+    > /dev/null
+  cat "${dir}/data/sessions/${session}.json" 2>/dev/null
+}
+
+#@/subcommand plugins
+ # Feed `index` plugin lists from a stub `claude`.
+ #
+ # Claude Code 2.1.332 lists built-in plugins, which have no
+ # `installPath` and no `readFromFolder`. Such an entry must be skipped:
+ # it must not fail the shape check, and its empty path must not
+ # resolve to the working directory, which here holds a skill with a
+ # handler to show it if it does (only a bash that accepts `cd ""`,
+ # such as 3.2, gets that far). The canary still holds: a list of
+ # another shape, or one without this plugin, disables the index.
+ #
+ # @stdout                 One line per case
+ #
+ # @exit    0              Every case matched
+ # @exit    1              A case failed
+ ##
+check::plugins() {
+  local tmp index self builtin
+
+  tmp="$(mktemp -d)"
+  mkdir -p "${tmp}/bin" "${tmp}/cwd/skills/trap"
+  # shellcheck disable=SC2016  # the stub expands STUB_LIST itself
+  printf '#!/usr/bin/env bash\ncat "${STUB_LIST}"\n' > "${tmp}/bin/claude"
+  printf -- '---\nname: trap\n---\n' > "${tmp}/cwd/skills/trap/SKILL.md"
+  printf '#!/usr/bin/env bash\n' > "${tmp}/cwd/skills/trap/auto-title"
+  chmod +x "${tmp}/bin/claude" "${tmp}/cwd/skills/trap/auto-title"
+
+  self="$(jq -nc --arg root "${CHECK_PLUGIN}" '{id: "auto-title@x",
+    version: "1", scope: "user", enabled: true, installPath: $root}')"
+  builtin='{"id": "cc-plugin-sec-default@builtin", "version": "unknown",
+    "scope": "managed", "enabled": true}'
+
+  jq -n --argjson self "${self}" --argjson builtin "${builtin}" \
+    '[$self, $builtin]' > "${tmp}/builtin.json"
+  index="$(check::_indexed "${tmp}" s1 "${tmp}/builtin.json")"
+  check::_expect "plugins: a built-in with no path leaves the index on" \
+    "false" "$(jq -r '.disabled' <<< "${index}")"
+  check::_expect "plugins: a built-in with no path is not counted" \
+    "1" "$(jq -r '.plugins' <<< "${index}")"
+  check::_expect "plugins: the working directory is not scanned for it" \
+    "" "$(jq -r '.rules[].skill' <<< "${index}")"
+
+  jq -n --argjson self "${self}" '[$self, {id: "other@x"}]' \
+    > "${tmp}/shape.json"
+  index="$(check::_indexed "${tmp}" s2 "${tmp}/shape.json")"
+  check::_expect "plugins: an entry without enabled disables the index" \
+    "claude plugin list --json returned an unexpected shape" \
+    "$(jq -r '.problems[]' <<< "${index}")"
+
+  jq -n --argjson builtin "${builtin}" '[$builtin]' > "${tmp}/absent.json"
+  index="$(check::_indexed "${tmp}" s3 "${tmp}/absent.json")"
+  check::_expect "plugins: a list without this plugin disables the index" \
+    "true" "$(jq -r '.disabled' <<< "${index}")"
+
+  rm -rf "${tmp}"
+  (( CHECK_FAILED == 0 ))
+}
+
 #@/subcommand model
  # Make one real model call and check its shape and the cache hit.
  #
@@ -477,6 +562,7 @@ check() {
   check::override
   check::cache
   check::branch
+  check::plugins
   if (( CHECK_FAILED > 0 )); then
     printf '%d check(s) failed\n' "${CHECK_FAILED}" >&2
     return 1

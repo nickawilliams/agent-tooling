@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #?/name     auto-title — Name a session after the skill that starts it
-#?/version  1.8.0
+#?/version  1.8.1
 #?/synopsis auto-title {index|prompt|status|slug <text...>}
 #?/description
  # Hook script for the auto-title plugin. `index` runs at SessionStart:
@@ -580,7 +580,7 @@ auto_title::index() {
     if ! list="$(claude plugin list --json 2>/dev/null)"; then
       problems+="claude plugin list --json failed"$'\n'
     elif ! jq -e 'type == "array" and all(.[];
-        has("id") and has("enabled") and has("installPath"))' \
+        has("id") and has("enabled"))' \
         <<< "${list}" >/dev/null 2>&1; then
       problems+="claude plugin list --json returned an unexpected shape"$'\n'
     fi
@@ -594,6 +594,10 @@ auto_title::index() {
     # cwd-aware. A plugin installed at two scopes is listed twice. The
     # fields are joined on a unit separator, not a tab: `read` treats a
     # tab as whitespace and collapses the empty projectPath field.
+    # Built-in plugins (`@builtin`, Claude Code 2.1.332) are listed
+    # with no path on disk and are dropped in the jq: there is nothing
+    # to scan, and an empty path must never reach auto_title::_real,
+    # since `cd ""` succeeds in older bash and yields the cwd.
     while IFS=$'\x1f' read -r id scope enabled project root; do
       [[ "${enabled}" == "true" ]] || continue
       if [[ "${scope}" == "project" || "${scope}" == "local" ]]; then
@@ -615,7 +619,9 @@ auto_title::index() {
       plugin="${plugin:-${id%%@*}}"
       text="$(auto_title::_rules "${plugin}" "${real}")"
       [[ -n "${text}" ]] && rules+="${text}"$'\n'
-    done < <(jq -r 'sort_by(.id) | .[] | [.id, .scope, (.enabled | tostring),
+    done < <(jq -r 'sort_by(.id) | .[]
+      | select(.readFromFolder // .installPath)
+      | [.id, .scope, (.enabled | tostring),
       (.projectPath // ""), (.readFromFolder // .installPath)]
       | join("\u001f")' <<< "${list}")
 
