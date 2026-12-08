@@ -703,7 +703,14 @@ refactor, not a plain move.
   (`<!-- pr-review-record v1`), and a run looks there after its own
   scratchpad before reviewing. The review's `commit_id` keys it, so each
   watch round's review carries its own record. The scratchpad file stays
-  as the working copy. Checked on a scratch PR the same day: a body that
+  as one run's scratch copy and the PR's copy always wins: every run
+  starts by reading the PR and overwriting the file, a leftover file is
+  used only when the PR has no record for that head, a missing file is
+  fetched again rather than rebuilt from the conversation, and every
+  change after staging is written to the PR in the same step. Dropping
+  the file altogether was considered and doesn't work: before the
+  posting answer, under `--comments=none`, and on a pending review with
+  no body there is nowhere on the PR to read from. Checked on a scratch PR the same day: a body that
   is the block alone renders as no body; a body of 262,144 bytes is
   accepted and 1,048,576 is not; submitting without a body keeps the
   existing one; a pending review with no body can't be given one until

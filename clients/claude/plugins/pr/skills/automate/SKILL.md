@@ -183,9 +183,9 @@ is the PR's review inbox entry.
 When you reply, that reply is your instruction; it isn't payload. The
 session's machine may have been recycled while it waited, so don't rely
 on files from before. Work from GitHub. The findings themselves are in the
-pending review's body: `pr:review` reads them back as its **The record on
-the PR** section describes, which is what an `edit:` or a re-review works
-from.
+pending review's body: before anything else, read them back as
+`pr:review`'s **The record on the PR** section describes (**Which copy is
+used**, step 1). That is what an `edit:` or a submit works from.
 
 - Find your pending review on the PR:
   `gh api repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] | select(.state == "PENDING") | {id, node_id, commit_id}'`.
