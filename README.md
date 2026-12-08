@@ -38,7 +38,7 @@ other items are extracted into it only once a second client uses them
 | Plugin | Skills |
 |---|---|
 | `auto-title` | `/auto-title`, `/auto-title:slug` |
-| `cloud-env` | `/cloud-env` |
+| `cloud` | `/cloud:env` |
 | `open-threads` | `/ot` (a mod: no skills) |
 | `pr` | `/pr:review`, `/pr:address`, `/pr:sweep`, `/pr:automate` |
 | `relay` | `/dispatch`, `/pickup` |
@@ -174,14 +174,14 @@ and `claude plugin test` on its folder.
 
 ## Cloud environments
 
-The `cloud-env` plugin keeps Claude Code cloud environments in version
+The `cloud` plugin keeps Claude Code cloud environments in version
 control. Each directory under the plugin's `environments/` defines one:
 a `README.md` saying what it is for, an `environment.yaml`, and a
 `setup.sh` script. Its `cloud-env` command syncs a definition with the
-live environment of the same name. In a session, `/cloud-env diff base`
+live environment of the same name. In a session, `/cloud:env diff base`
 runs it, or ask in words; the command is on the Bash tool's `PATH` while
 the plugin is enabled. From a terminal it is
-`clients/claude/plugins/cloud-env/bin/cloud-env`. A bare name is one of
+`clients/claude/plugins/cloud/bin/cloud-env`. A bare name is one of
 the plugin's definitions; a name with a slash is a path to one kept
 elsewhere:
 
@@ -251,7 +251,7 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
 
    ```bash
    claude plugin install auto-title@nickawilliams
-   claude plugin install cloud-env@nickawilliams
+   claude plugin install cloud@nickawilliams
    claude plugin install open-threads@nickawilliams
    claude plugin install pr@nickawilliams
    claude plugin install relay@nickawilliams
@@ -279,7 +279,7 @@ or whatever `CLAUDE_CONFIG_DIR` points at).
    `claude --cloud` uses it:
 
    ```bash
-   clients/claude/plugins/cloud-env/bin/cloud-env apply --create base
+   clients/claude/plugins/cloud/bin/cloud-env apply --create base
    ```
 
    Its setup script installs the marketplace and the `auto-title`,

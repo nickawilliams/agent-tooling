@@ -298,7 +298,7 @@ Two things read this repo, and the layout has to serve both:
     shows, and user settings aren't read at all. What works, tested
     2026-11-04 in three sessions on an Anthropic-hosted environment: a
     custom environment's setup script running
-    `clients/claude/plugins/cloud-env/environments/base/setup.sh` (then
+    `clients/claude/plugins/cloud/environments/base/setup.sh` (then
     `clients/claude/scripts/cloud-setup`). The script runs as root with
     `HOME=/root`, `claude` on `PATH`, and `CLAUDE_CODE_REMOTE=true`;
     the session runs as the same user, so what the script installs
@@ -340,12 +340,12 @@ instead of relying on skill discovery.
 A cloud environment (the VM setup behind `claude --cloud` and
 claude.ai/code sessions) is configured in a web dialog, which is easy to
 forget between visits. Each one gets a **definition** here, and the
-`cloud-env` plugin pushes it to the live environment.
+`cloud` plugin pushes it to the live environment.
 
 ```
-clients/claude/plugins/cloud-env/
+clients/claude/plugins/cloud/
 ├── bin/cloud-env            # the engine: list, diff, apply, import
-├── skills/cloud-env/        # /cloud-env, a thin layer that runs it
+├── skills/env/              # /cloud:env, a thin layer that runs it
 └── environments/<name>/     # the definitions
     ├── README.md            #   what it is for, what uses it
     ├── environment.yaml     #   description, network, variables, secrets
@@ -360,6 +360,15 @@ clients/claude/plugins/cloud-env/
   deterministic, keep secrets out of the transcript, and run from a
   terminal or a scheduled job without Claude. Being shipped in a
   plugin, the script is plain bash with no `module-sh`.
+- **Named to sit beside the built-ins** (2026-12-08). The plugin is
+  `cloud` and the skill `env`, so it is `/cloud:env` in a session next
+  to `--cloud` at the shell. A plugin and skill both called `cloud-env`
+  gave `/cloud-env`, a bare name the built-in `/remote-env` could well
+  be renamed to, since "remote" is the wording being retired
+  (`--remote` is already a deprecated alias of `--cloud`); a built-in
+  takes a bare name from a plugin skill. The namespaced form can't be
+  taken, and leaves room for other cloud tooling such as a session
+  picker. The command on `PATH` stays `cloud-env`.
 - **The plugin is the container** (decided 2026-12-07). Definitions
   live in the plugin's `environments/`, by the rule under
   [Open questions](#open-questions) that an item stays inside its

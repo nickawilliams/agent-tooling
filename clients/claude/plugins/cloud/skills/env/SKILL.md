@@ -1,5 +1,5 @@
 ---
-name: cloud-env
+name: env
 description: Sync Claude Code cloud environments (the VM setup behind `claude --cloud` and claude.ai/code sessions) with their definitions in version control. Lists live environments, shows what a definition would change, applies it, or imports a live environment as a new definition. Use when the user asks what a cloud environment is set up with, wants to change its setup script, network access, variables, or network secrets, or wants to capture or create one.
 user-invocable: true
 argument-hint: "[list | diff <name> | apply <name> | import <name>] [flags]"

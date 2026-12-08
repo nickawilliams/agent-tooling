@@ -28,8 +28,8 @@ has this repo's plugins and nothing specific to one project. Used by
 
 ## Changing it
 
-Edit the files here, then, in a session with the `cloud-env` plugin (or
-with `clients/claude/plugins/cloud-env/bin/cloud-env` from a terminal):
+Edit the files here, then, in a session with the `cloud` plugin (or
+with `clients/claude/plugins/cloud/bin/cloud-env` from a terminal):
 
 ```bash
 cloud-env diff base

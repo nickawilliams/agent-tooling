@@ -11,8 +11,8 @@
       "description": "Name a session after the skill that starts it; any plugin's skill can opt in with a handler beside its SKILL.md, and a /branch keeps its session's title"
     },
     {
-      "name": "cloud-env",
-      "source": "./clients/claude/plugins/cloud-env",
+      "name": "cloud",
+      "source": "./clients/claude/plugins/cloud",
       "description": "Keep Claude Code cloud environments in version control: list, diff, apply, and import their settings, setup script, variables, and network secrets"
     },
     {
