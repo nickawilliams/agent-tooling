@@ -391,18 +391,35 @@ clients/claude/plugins/cloud/
   generic tooling. That is the same tension the `work` plugin has, and
   it is settled with it (see *Work-only definitions* below), not here.
 
-- **`base` aims at parity with a workstation** (decided 2026-12-09), as
-  far as the cloud allows, so one general-purpose environment serves
-  every use and "works here" mostly means "works there". Its `setup.sh`
-  installs the marketplace's plugins and then runs
-  `clients/claude/scripts/install` from a clone, so the cloud gets its
-  linked items by the same path a workstation does. Tested the same
-  day in a `claude --cloud` session: the global instructions were in
-  context, all seven linked skills loaded, and the hook was merged
-  into `~/.claude/settings.json` beside the platform's own files.
-  Cloud sessions are built for handing off a task, not as a remote
-  workstation (`--cloud` creates a session and exits; a terminal can't
-  attach to one), so parity is about what a session has, not how it is
+- **`base` is built for its first use, automated PR review** (decided
+  2026-12-09), by the rule in `AGENTS.md`: naive now, replaceable, with
+  the ideal written down. The ideal is one general-purpose environment
+  as close to a workstation as the cloud allows, with every piece drawn
+  from a single source. Not built, and parked until a second or third
+  use shows the real split:
+  - *Layers.* A base layer holds what works anywhere, attended or not,
+    and is all a cloud session gets. A workstation layer adds what needs
+    me or my machine, and a work layer what is Clearstory's. Layers only
+    add, never remove or override, so the base is true everywhere and
+    an item's place in the tree says where it applies. The global
+    instructions would split along the same line.
+  - *Considered and set aside:* an ignore list per target (what applies
+    is no longer readable where the content lives) and the same content
+    everywhere with conditions written into it (context bloat that
+    dilutes what should be used).
+  - *Shortcut in place:* `setup.sh` carries its own list of plugins,
+    separate from the config dirs' enabled lists.
+
+  What `base` does today: its `setup.sh` installs the marketplace's
+  plugins and then runs `clients/claude/scripts/install` from a clone,
+  so the cloud gets its linked items by the same path a workstation
+  does. Tested 2026-12-09 in a `claude --cloud` session: the global
+  instructions were in context, all seven linked skills loaded, and the
+  hook was merged into `~/.claude/settings.json` beside the platform's
+  own files. Cloud sessions are built for handing off a task, not as a
+  remote workstation (`--cloud` creates a session and exits; a terminal
+  can't attach to one), so parity is about what a session has, not how
+  it is
   driven. Known gaps:
   - A `claude --cloud` session had no connectors, Graphiti included,
     while a scheduled task has the ones in its own settings. The global

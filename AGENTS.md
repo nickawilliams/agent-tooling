@@ -11,6 +11,14 @@ Give each new item the shape it actually needs now. If that departs from
 `DESIGN.md`, either move the repo toward the plan or revise the plan, and
 update its section status. Keep `README.md` matching reality.
 
+**Naive now, replaceable, with the ideal written down.** Build only what
+the current use needs, in a shape the better version can replace without
+a rewrite, and write down what that better version is. Keep the shortcut
+in one obvious place, and put the note beside it (a comment, the item's
+README, or `DESIGN.md`), so whoever finds the shortcut also finds the
+plan. The test: in nine months, can a reader tell it is a deliberate
+shortcut and what it is meant to grow into?
+
 Items marked *Open* in `DESIGN.md` are the user's decisions. When an
 addition forces one (the marketplace name, for example), ask rather than
 choosing, then record the answer in `DESIGN.md`.
