@@ -419,8 +419,7 @@ clients/claude/plugins/cloud/
   own files. Cloud sessions are built for handing off a task, not as a
   remote workstation (`--cloud` creates a session and exits; a terminal
   can't attach to one), so parity is about what a session has, not how
-  it is
-  driven. Known gaps:
+  it is driven. Known gaps:
   - A `claude --cloud` session had no connectors, Graphiti included,
     while a scheduled task has the ones in its own settings. The global
     instructions' rule to stop when Graphiti is unavailable would halt
