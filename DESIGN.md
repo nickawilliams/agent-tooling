@@ -391,6 +391,30 @@ clients/claude/plugins/cloud/
   generic tooling. That is the same tension the `work` plugin has, and
   it is settled with it (see *Work-only definitions* below), not here.
 
+- **`base` aims at parity with a workstation** (decided 2026-12-09), as
+  far as the cloud allows, so one general-purpose environment serves
+  every use and "works here" mostly means "works there". Its `setup.sh`
+  installs the marketplace's plugins and then runs
+  `clients/claude/scripts/install` from a clone, so the cloud gets its
+  linked items by the same path a workstation does. Tested the same
+  day in a `claude --cloud` session: the global instructions were in
+  context, all seven linked skills loaded, and the hook was merged
+  into `~/.claude/settings.json` beside the platform's own files.
+  Cloud sessions are built for handing off a task, not as a remote
+  workstation (`--cloud` creates a session and exits; a terminal can't
+  attach to one), so parity is about what a session has, not how it is
+  driven. Known gaps:
+  - A `claude --cloud` session had no connectors, Graphiti included,
+    while a scheduled task has the ones in its own settings. The global
+    instructions' rule to stop when Graphiti is unavailable would halt
+    such a session. *Open:* how the instructions should behave there.
+  - Linked items point into the clone, so they are frozen until the
+    snapshot is rebuilt (about seven days, or a script change). Plugins
+    update from GitHub and are not.
+  - Not shown either way: whether a cloud session has output styles.
+  - Not carried: file memory, user settings other than hooks, plugin
+    `userConfig`, user-scope MCP servers.
+
 Every file but the README is optional.
 
 - **Definition versus deployment.** A definition says what an

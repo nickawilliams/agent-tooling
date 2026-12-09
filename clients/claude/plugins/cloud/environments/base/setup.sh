@@ -1,30 +1,62 @@
 #!/bin/bash
 
 #?/name     setup.sh — Setup script for the base cloud environment
-#?/version  1.2.0
+#?/version  2.0.0
 #?/synopsis Sent to the environment by `cloud-env apply base`
 #?/description
- # Installs this marketplace and the plugins cloud sessions use, so a
- # session started in the environment has them loaded. Not run on a
- # workstation: the cloud runs it as root, before Claude Code launches,
- # the first time a session starts in the environment, then snapshots
- # the filesystem and skips it until the script changes or the snapshot
- # expires (about seven days).
+ # Gives a cloud session the same Claude Code setup a workstation has, as
+ # far as the cloud allows: this marketplace's plugins, and the linked
+ # items (global instructions, skills, output styles, hooks) that
+ # `clients/claude/scripts/install` links into a config dir.
  #
- # The marketplace is added from GitHub rather than from a clone so the
- # plugins aren't frozen at the snapshot: Claude Code auto-updates
- # installed plugins in the background after the session's first
- # message. The session's `${CLAUDE_CODE_REMOTE}` is `true` while this
- # runs.
+ # Not run on a workstation: the cloud runs it as root with HOME=/root,
+ # before Claude Code launches, the first time a session starts in the
+ # environment, then snapshots the filesystem and skips it until the
+ # script changes or the snapshot expires (about seven days). The session
+ # runs as the same user, so what lands in /root/.claude is what it reads.
+ #
+ # Two different lifetimes follow from that:
+ #
+ # - Plugins come from the marketplace on GitHub, so Claude Code updates
+ #   them in the background after a session's first message.
+ # - Linked items point into a clone of this repo made here, so they stay
+ #   as they were when the snapshot was built.
  #
  # Every step tolerates failure, because a non-zero exit stops the
- # session from starting at all. Plain bash, no module-sh: nothing from
- # this machine is on the cloud VM.
+ # session from starting at all. Plain bash: nothing from a workstation
+ # is on the cloud VM, so module-sh is fetched for `install` to use.
  ##
 
-claude plugin marketplace add nickawilliams/agent-tooling || true
-claude plugin install auto-title@nickawilliams || true
-claude plugin install open-threads@nickawilliams || true
-claude plugin install pr@nickawilliams || true
+readonly SRC=/opt/agent-tooling
+readonly MODULE_SRC=/opt/module-sh
+readonly LOG=/root/setup.log
+
+{
+  echo "== $(date -u +%Y-%m-%dT%H:%M:%SZ) base setup"
+
+  echo "== plugins"
+  claude plugin marketplace add nickawilliams/agent-tooling || true
+  claude plugin install auto-title@nickawilliams || true
+  claude plugin install open-threads@nickawilliams || true
+  claude plugin install pr@nickawilliams || true
+
+  echo "== linked items"
+  if git clone -q --depth 1 \
+      https://github.com/nickawilliams/module-sh "${MODULE_SRC}" \
+      && install -m 0755 "${MODULE_SRC}/src/module.sh" \
+        /usr/local/bin/module; then
+    echo "module-sh ok"
+  else
+    echo "module-sh FAILED"
+  fi
+
+  if git clone -q --depth 1 \
+      https://github.com/nickawilliams/agent-tooling "${SRC}"; then
+    "${SRC}/clients/claude/scripts/install" /root/.claude \
+      || echo "install reported problems"
+  else
+    echo "clone FAILED"
+  fi
+} > "${LOG}" 2>&1
 
 exit 0
