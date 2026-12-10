@@ -61,8 +61,24 @@ the window is covered. If search returns nothing and you suspect indexing
 lag, fall back to `slack_read_channel` and filter on the reactions it
 returns inline.
 
-A message you react to with `:eyes:` by hand is therefore skipped forever.
-That is a feature: it is how you mute one.
+That search alone would lose PRs. The reaction belongs to the message, so
+a post that links four PRs is marked as soon as one of them is picked up,
+and `--limit`, a failed start, or a draft can leave the others untouched
+with nothing to find them again. So also read the posts you *have* marked
+that carry no outcome yet, within the same window:
+
+```
+in:#<channel> has:link hasmy::eyes: -hasmy::pr-approved:
+  -hasmy::pr-changes-requested: -hasmy::pr-commented: after:<YYYY-MM-DD>
+```
+
+From those, take only the linked PRs that have **no review of yours at
+all**, pending or submitted. A PR with any review of yours was handled and
+is left to stage 4. Stage 2's checks still apply to the ones taken.
+
+A message you react to with `:eyes:` by hand is therefore no longer muted:
+its PRs are reviewed like any other until each has a review of yours.
+There is no mute.
 
 Parse GitHub PR URLs from message text and from any attachment or block
 content, since app-posted messages often put the link there rather than in

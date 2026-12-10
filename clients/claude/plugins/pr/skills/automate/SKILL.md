@@ -1,7 +1,7 @@
 ---
 name: automate
 description: Set up, check, or remove automated PR reviews that run as Claude Code cloud routines, or run a routine's recurring task. Subcommands are install (default), doctor, off, and task.
-argument-hint: "[install|doctor|off|task] [--mode=<discover|review>] [--channel=<name>] [--submit=<none|request-changes>]"
+argument-hint: "[install|doctor|off|task] [--mode=<discover|review>] [--channel=<name>] [--limit=<n>] [--submit=<none|request-changes>]"
 disable-model-invocation: true
 ---
 
@@ -90,6 +90,10 @@ to every skill this section runs:
   run instead. A routine has no `foreman` and no plugin settings, so
   `--channel` is the only source here.
 
+- `--limit=<n>`: discover mode only. Most review runs to start in one
+  discovery run, default 25. `pr:sweep`'s own default of 5 guards a
+  session that reviews every PR itself; here each PR gets its own run, so
+  the only real cap is the platform's 30 fires an hour for a task.
 - `--submit=<none|request-changes>`: review mode only. How far a review
   run goes without you. `none` (the default) stages the review and waits.
   `request-changes` also submits it when the recommendation is
@@ -121,8 +125,9 @@ is ignored in this mode.
    `pr:sweep --yes --publish=pending --level=major`, plus `--channel` if
    given, and skip to step 4.
 2. **Find and filter.** Follow `pr:sweep` stages 1 and 2 with the same
-   arguments it would get above, proceeding as `--yes` does. That gives
-   the selected PRs, oldest first, up to `--limit`.
+   arguments it would get above and `--limit` as given here (25 when it
+   wasn't), proceeding as `--yes` does. That gives the selected PRs,
+   oldest first, up to the limit.
 3. **Start one review run per PR**, in place of `pr:sweep` stage 3:
 
    ```bash

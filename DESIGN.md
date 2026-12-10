@@ -798,6 +798,17 @@ refactor, not a plain move.
   push and approve once the requested changes are addressed, then
   approvals on a first review. Not built.
 
+- A marked Slack post isn't finished until each PR it links has a review
+  of mine (2026-12-10). `sweep` found new posts by searching for ones I
+  hadn't marked, and the mark belongs to the message, so a post linking
+  several PRs dropped out of the search once one was picked up; the
+  rest, held back by `--limit` or a failed start, were never found
+  again. Seen on a four-PR post where two went unreviewed. Stage 1 now
+  also reads marked posts with no outcome and takes their PRs that have
+  no review of mine at all. The cost: marking a post by hand no longer
+  mutes it. Discovery's limit is 25, not `sweep`'s 5, since each PR gets
+  its own run.
+
 Phases, each committed to `main` on its own and leaving things working:
 
 1. **Move `review`.** *Done 2026-10-28.* Root `marketplace.json`,
