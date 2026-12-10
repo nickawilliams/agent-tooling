@@ -407,23 +407,25 @@ clients/claude/plugins/cloud/
     is no longer readable where the content lives) and the same content
     everywhere with conditions written into it (context bloat that
     dilutes what should be used).
-  - *Shortcut in place:* `setup.sh` carries its own list of plugins,
-    separate from the config dirs' enabled lists.
+  - *Shortcuts in place:* `setup.sh` carries its own list of plugins,
+    separate from the config dirs' enabled lists. It also leaves the
+    global instructions out, with an `.agent-tooling-ignore` it writes
+    before running `install` (decided 2026-12-09).
 
   What `base` does today: its `setup.sh` installs the marketplace's
   plugins and then runs `clients/claude/scripts/install` from a clone,
   so the cloud gets its linked items by the same path a workstation
-  does. Tested 2026-12-09 in a `claude --cloud` session: the global
-  instructions were in context, all seven linked skills loaded, and the
-  hook was merged into `~/.claude/settings.json` beside the platform's
+  does. Tested 2026-12-09 in a `claude --cloud` session, before the
+  instructions were left out: they were in context, all seven linked
+  skills loaded, and the hook was merged into `~/.claude/settings.json` beside the platform's
   own files. Cloud sessions are built for handing off a task, not as a
   remote workstation (`--cloud` creates a session and exits; a terminal
   can't attach to one), so parity is about what a session has, not how
   it is driven. Known gaps:
   - A `claude --cloud` session had no connectors, Graphiti included,
     while a scheduled task has the ones in its own settings. The global
-    instructions' rule to stop when Graphiti is unavailable would halt
-    such a session. *Open:* how the instructions should behave there.
+    instructions' rule to stop when Graphiti is unavailable halted such
+    a session, which is why they are left out for now.
   - Linked items point into the clone, so they are frozen until the
     snapshot is rebuilt (about seven days, or a script change). Plugins
     update from GitHub and are not.

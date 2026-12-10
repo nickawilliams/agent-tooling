@@ -1,13 +1,20 @@
 #!/bin/bash
 
 #?/name     setup.sh — Setup script for the base cloud environment
-#?/version  2.0.0
+#?/version  2.1.0
 #?/synopsis Sent to the environment by `cloud-env apply base`
 #?/description
  # Gives a cloud session the same Claude Code setup a workstation has, as
  # far as the cloud allows: this marketplace's plugins, and the linked
- # items (global instructions, skills, output styles, hooks) that
+ # items (skills, output styles, hooks) that
  # `clients/claude/scripts/install` links into a config dir.
+ #
+ # Shortcut: the global instructions are left out, through the config
+ # dir's `.agent-tooling-ignore`. They hold rules that assume I am
+ # present, above all to stop when Graphiti is unavailable, which halts
+ # a session that has no connectors. The intended fix is to split them
+ # so the parts that hold unattended load everywhere; see `DESIGN.md`,
+ # Cloud environments.
  #
  # Not run on a workstation: the cloud runs it as root with HOME=/root,
  # before Claude Code launches, the first time a session starts in the
@@ -52,6 +59,8 @@ readonly LOG=/root/setup.log
 
   if git clone -q --depth 1 \
       https://github.com/nickawilliams/agent-tooling "${SRC}"; then
+    mkdir -p /root/.claude
+    echo "instructions/AGENTS.md" > /root/.claude/.agent-tooling-ignore
     "${SRC}/clients/claude/scripts/install" /root/.claude \
       || echo "install reported problems"
   else

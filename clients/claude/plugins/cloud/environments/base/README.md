@@ -16,9 +16,15 @@ cloud allows.
   load there.
 - **Linked items.** `setup.sh` clones this repo to `/opt/agent-tooling`
   and runs `clients/claude/scripts/install` against `/root/.claude`, the
-  same script a workstation uses. That links the global instructions,
-  the skills, the output styles, and the hooks. It fetches `module-sh`
-  first, since `install` needs it.
+  same script a workstation uses. That links the skills, the output
+  styles, and the hooks. It fetches `module-sh` first, since `install`
+  needs it.
+- **Not the global instructions.** `setup.sh` writes an
+  `.agent-tooling-ignore` that leaves them out. They assume I am
+  present: their rule to stop when Graphiti is unavailable halted a
+  `claude --cloud` session, which has no connectors (tested
+  2026-12-09). The intended fix is to split them so the parts that hold
+  unattended load everywhere.
 - **Network.** Full access, because plugin installs and `pr` reviews
   reach hosts outside the default allowlist.
 - **Variables.** None.
@@ -30,9 +36,8 @@ cloud allows.
 - Plugins come from GitHub, so they update in the background after a
   session's first message. Linked items point into the clone, so they
   stay as they were when the snapshot was built.
-- A session started with `claude --cloud` has no connectors, so Graphiti
-  isn't there, and the global instructions tell a session to stop when
-  it is unavailable. Unresolved.
+- A session started with `claude --cloud` has no connectors. A scheduled
+  task has the ones in its own settings.
 - Every step in `setup.sh` tolerates failure. A non-zero exit would stop
   the session from starting at all. What happened is in
   `/root/setup.log` on the VM.
