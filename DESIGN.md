@@ -789,6 +789,15 @@ refactor, not a plain move.
   is `pr-automate`'s hourly discovery re-firing `pr-review` for a PR
   whose head has moved past my last non-approving review.
 
+- `automate`'s review mode takes `--submit=none|request-changes`
+  (2026-12-09). It is the one setting for how far a review run goes
+  without me: `none` stages and waits; `request-changes` also submits a
+  review whose recommendation is `request-changes`, never an approval
+  and never on my own PR. The stages I expect to add as values of the
+  same setting, so the decision stays in one place: re-review after a
+  push and approve once the requested changes are addressed, then
+  approvals on a first review. Not built.
+
 Phases, each committed to `main` on its own and leaving things working:
 
 1. **Move `review`.** *Done 2026-10-28.* Root `marketplace.json`,

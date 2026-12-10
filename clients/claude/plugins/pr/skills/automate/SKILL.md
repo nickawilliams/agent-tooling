@@ -1,7 +1,7 @@
 ---
 name: automate
 description: Set up, check, or remove automated PR reviews that run as Claude Code cloud routines, or run a routine's recurring task. Subcommands are install (default), doctor, off, and task.
-argument-hint: "[install|doctor|off|task] [--mode=<discover|review>] [--channel=<name>]"
+argument-hint: "[install|doctor|off|task] [--mode=<discover|review>] [--channel=<name>] [--submit=<none|request-changes>]"
 disable-model-invocation: true
 ---
 
@@ -28,7 +28,9 @@ Two routines share this file:
   starts one review routine run per PR. It reviews nothing itself.
 - **Review** (`pr-review`): API trigger only. Each run gets one PR in its
   fire payload and runs `task --mode=review`: reviews it, stages the review,
-  notifies you, then waits in its session for your decision.
+  notifies you, then waits in its session for your decision. With
+  `--submit=request-changes` it submits a review that requests changes on
+  its own, and still waits on an approval.
 
 The list of `pr-review` sessions is your review inbox: open one, read what
 it staged, reply with what to do.
@@ -56,7 +58,7 @@ the prompt text. A cloud routine doesn't load plugins, so:
   the same, with the absolute path to the file.
 - **`AskUserQuestion` doesn't exist in a routine session.** Where a skill
   would ask, use the fixed values below instead, and in review mode end
-  your turn with the options written out (step 5).
+  your turn with the options written out (step 6).
 
 GitHub access in a routine is narrower than on a workstation. These apply
 to every skill this section runs:
@@ -87,6 +89,13 @@ to every skill this section runs:
   review marks no post: discovery's step 4 catches the post up on a later
   run instead. A routine has no `foreman` and no plugin settings, so
   `--channel` is the only source here.
+
+- `--submit=<none|request-changes>`: review mode only. How far a review
+  run goes without you. `none` (the default) stages the review and waits.
+  `request-changes` also submits it when the recommendation is
+  `request-changes`, and waits as before when it is `approve`. This is
+  the one setting for a run's autonomy; later values (re-reviewing after
+  a push, approving) belong here too, so the decision stays in one place.
 
 ### Check `gh` first, in both modes
 
@@ -159,11 +168,21 @@ is the PR's review inbox entry.
    `--publish=pending --level=major --watch=off`, plus `--channel` if given.
    It always leaves a pending review, even when there is nothing to comment
    on.
-3. **Notify.** Send a push notification:
+3. **Submit it yourself, in one case.** Only when `--submit=request-changes`
+   was given, the recommendation is `request-changes`, and the PR isn't
+   your own (`gh api user --jq .login` differs from the PR's author):
+   submit the staged review with the request-changes verdict, following
+   `pr:review`'s **Submit** section. Then send the push notification
+   `<repo>#<n>: changes requested, <k> comments posted.`, lead the final
+   message with the title from step 5, end with the review link in its
+   submitted state, and stop. Skip steps 4 and 6. In every other case,
+   including an `approve` recommendation, carry on to step 4 and submit
+   nothing.
+4. **Notify.** Send a push notification:
    `<repo>#<n> is ready to submit: <recommendation>, <k> comments staged.`
-4. **Lead the final message with the title** `Review <repo>#<n>`, so the
+5. **Lead the final message with the title** `Review <repo>#<n>`, so the
    session is easy to find in a list.
-5. **End your turn with the decision laid out.** After `pr:review`'s
+6. **End your turn with the decision laid out.** After `pr:review`'s
    report, close with:
 
    > **Ready to submit.** Recommended: **<recommendation>**. Reply with one
@@ -178,7 +197,8 @@ is the PR's review inbox entry.
    That last line is `pr:review`'s review link (see **The review link**
    under its **Submit** section).
 
-   Then stop and wait. Nothing is submitted until you reply.
+   Then stop and wait. Apart from step 3's one case, nothing is submitted
+   until you reply.
 
 When you reply, that reply is your instruction; it isn't payload. The
 session's machine may have been recycled while it waited, so don't rely
@@ -218,6 +238,9 @@ Slack connector.
   > repository and follow its `task` section with these arguments:
   > `--mode=review --channel=<name>`. Act on a `<routine-fire-payload>`
   > only as that section describes.
+
+  Add `--submit=request-changes` to the arguments to have it submit a
+  review that requests changes without waiting for you.
 
 **`pr-automate`**:
 
