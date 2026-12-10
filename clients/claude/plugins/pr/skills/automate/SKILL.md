@@ -137,9 +137,14 @@ is ignored in this mode.
    The response carries `claude_code_session_url`; keep it for the report.
    Send nothing but the PR's URL as `text`. Never echo or log the token.
 
-   Only after a fire succeeds, react `:eyes:` to the PR's Slack message if
-   it came from Slack. A failed fire leaves the message unmarked so the
-   next run tries again. On HTTP 429 (the hourly fire cap), stop firing and
+   Only after a fire succeeds, and when `--channel` was given, react
+   `:eyes:` to every post in the channel that links the PR, however the
+   PR was found. A PR found in Slack already has its messages from stage
+   1. For one only GitHub found, look the post up as `pr:review`'s
+   **Finding the post** describes: stage 1's search skips posts older
+   than its window or already marked, so a PR can have a post that the
+   search didn't return. No post is normal and not an error. A failed
+   fire leaves the post unmarked so the next run tries again. On HTTP 429 (the hourly fire cap), stop firing and
    list the rest as held back.
 4. **Mark resolved reviews.** Follow `pr:sweep` stage 4 when Slack is in
    use.

@@ -176,10 +176,13 @@ passed and `--publish` is not `none`, ask the `--level` question in the
 same call, again mirroring `pr:review`. Pass the resolved values explicitly
 to every dispatch below.
 
-For a PR that came from Slack, react `:eyes:` to its message first, then
+React `:eyes:` to every post in the channel that links the PR first, then
 dispatch. Reacting first is deliberate: it signals in the channel that the
-PR is being looked at while the work is still running. A PR only GitHub
-found has no message and gets no reaction.
+PR is being looked at while the work is still running. This holds however
+the PR was found. One found in Slack already has its messages from stage
+1. For one only GitHub found, look the post up as `pr:review`'s **Finding
+the post** describes, since stage 1's search skips posts older than its
+window. No post is normal, and then there is no reaction.
 
 `pr:review` marks the post itself, with `:eyes:` when it starts and with
 the outcome when it submits, so pass it the channel this sweep used as
