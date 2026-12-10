@@ -24,8 +24,9 @@ The subcommand is the first word of the arguments: `$ARGUMENTS`
 Two routines share this file:
 
 - **Discovery** (`pr-automate`): hourly, and on demand from the local
-  trigger. Runs `task --mode=discover`: finds PRs awaiting your review and
-  starts one review routine run per PR. It reviews nothing itself.
+  trigger. Runs `task --mode=discover`: finds PRs awaiting your review,
+  and PRs you reviewed that have new commits, and starts one review
+  routine run per PR. It reviews nothing itself.
 - **Review** (`pr-review`): API trigger only. Each run gets one PR in its
   fire payload and runs `task --mode=review`: reviews it, stages the review,
   notifies you, then waits in its session for your decision. With
@@ -86,7 +87,7 @@ to every skill this section runs:
 - `--channel=<name>`: the Slack channel holding PR posts. Discover mode
   sweeps it; review mode passes it to `pr:review`, which marks the PR's
   post. Without it, discovery checks only GitHub review requests, and a
-  review marks no post: discovery's step 4 catches the post up on a later
+  review marks no post: discovery's step 5 catches the post up on a later
   run instead. A routine has no `foreman` and no plugin settings, so
   `--channel` is the only source here.
 
@@ -123,12 +124,37 @@ is ignored in this mode.
    and `PR_REVIEW_FIRE_TOKEN` in the environment. If either is missing,
    say so in the report and fall back to reviewing in this session: run
    `pr:sweep --yes --publish=pending --level=major`, plus `--channel` if
-   given, and skip to step 4.
+   given, and skip to step 5.
 2. **Find and filter.** Follow `pr:sweep` stages 1 and 2 with the same
    arguments it would get above and `--limit` as given here (25 when it
    wasn't), proceeding as `--yes` does. That gives the selected PRs,
    oldest first, up to the limit.
-3. **Start one review run per PR**, in place of `pr:sweep` stage 3:
+3. **Add reviewed PRs that have moved.** A review run ends once it has
+   staged or submitted, and its machine doesn't outlive it, so
+   `pr:review`'s watcher can't follow a PR from the cloud. Discovery
+   follows it instead, until the PR is merged or closed.
+
+   Candidates are every open PR stage 1 saw, selected or skipped, plus
+   the ones the GitHub MCP tool `search_pull_requests` returns for
+   `is:open is:pr reviewed-by:<login>`. For each, read your reviews and
+   take the latest of yours, pending or submitted, whose body carries a
+   record (`<!-- pr-review-record v1`). That review's `commit_id` is the
+   last head this tooling looked at.
+
+   - No such review: this tooling never reviewed it. Leave it to step 2.
+   - `commit_id` equals the PR's head: that head has been looked at.
+     Drop the PR from the selection even if step 2 selected it, so a PR
+     that keeps requesting your review isn't reviewed again every run.
+     A pending review at head that is waiting on you stays waiting.
+   - Otherwise the PR has moved. Skip it if it is a draft. Hold it back
+     as settling if its head commit is less than ten minutes old
+     (`gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.committer.date`):
+     authors often push a fix in two or three commits. Else select it,
+     marked `moved`, overriding step 2's skip for a pending review.
+
+   This follows a PR after an approval too. `--limit` covers the whole
+   selection, oldest first.
+4. **Start one review run per PR**, in place of `pr:sweep` stage 3:
 
    ```bash
    curl -sS -X POST "$PR_REVIEW_FIRE_URL" \
@@ -151,11 +177,11 @@ is ignored in this mode.
    search didn't return. No post is normal and not an error. A failed
    fire leaves the post unmarked so the next run tries again. On HTTP 429 (the hourly fire cap), stop firing and
    list the rest as held back.
-4. **Mark resolved reviews.** Follow `pr:sweep` stage 4 when Slack is in
+5. **Mark resolved reviews.** Follow `pr:sweep` stage 4 when Slack is in
    use.
-5. **Report**: one line per PR started, with a link to its review session,
-   plus `pr:sweep` stage 5's skipped, held back, failed, and resolved
-   groups.
+6. **Report**: one line per PR started, with a link to its review session
+   and `moved` where step 3 selected it, plus `pr:sweep` stage 5's
+   skipped, held back, failed, and resolved groups.
 
 A PR whose review run started but hasn't staged its review yet has no
 pending review, so a discovery run in that window could start a second run
@@ -178,9 +204,25 @@ is the PR's review inbox entry.
    `--publish=pending --level=major --watch=off`, plus `--channel` if given.
    It always leaves a pending review, even when there is nothing to comment
    on.
+   **When you have reviewed this PR before**, this run is another round
+   on it, and `pr:review`'s **Re-running** applies: findings already
+   commented on aren't repeated, your earlier threads are reconciled, and
+   the addressed ones are resolved. Two things it would ask about are
+   fixed here:
+
+   - *A pending review older than the head.* If its body carries a
+     record, an earlier run staged it: discard it and stage fresh. If it
+     carries none, you started it by hand: leave it, review nothing, say
+     so, and stop.
+   - *Nothing new to say.* Still leave the pending review with its
+     record at the new head. That record is how discovery knows this
+     head was looked at; without it the PR is reviewed again every hour.
 3. **Submit it yourself, in one case.** Only when `--submit=request-changes`
-   was given, the recommendation is `request-changes`, and the PR isn't
-   your own (`gh api user --jq .login` differs from the PR's author):
+   was given, the recommendation is `request-changes`, the PR isn't
+   your own (`gh api user --jq .login` differs from the PR's author),
+   and, on a PR you have reviewed before, there is something to say: a
+   new comment, or a recommendation that differs from your last
+   submitted review. When all of that holds:
    submit the staged review with the request-changes verdict, following
    `pr:review`'s **Submit** section. Then send the push notification
    `<repo>#<n>: changes requested, <k> comments posted.`, lead the final

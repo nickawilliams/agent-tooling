@@ -784,10 +784,20 @@ refactor, not a plain move.
   private, public), and the record follows it, so "comments" no longer
   named it. The old spelling still works and the output names the new
   one.
-  *Next, separate:* watching from the cloud. The watcher is a background
-  shell, which a replaced machine doesn't bring back; the likely shape
-  is `pr-automate`'s hourly discovery re-firing `pr-review` for a PR
-  whose head has moved past my last non-approving review.
+  *Watching from the cloud* (2026-12-10) is discovery's job, since the
+  watcher is a background shell that a review run's machine doesn't
+  keep. Each discovery run also takes every open PR whose latest review
+  of mine carrying a record is at a commit other than the head, and
+  starts a review run for it, until the PR is merged or closed, after
+  an approval too. A head less than ten minutes old is held back to let
+  a burst of pushes settle. The review run always leaves a record at
+  the new head, even with nothing to say, or the PR would be reviewed
+  again every hour; and it only submits on its own when there is a new
+  comment or a changed recommendation. A stale pending review is
+  discarded when it carries a record and left alone when it doesn't,
+  since that one was started by hand. Hourly at best. *Better, later:*
+  a GitHub push trigger per repository, once the Claude GitHub App is
+  installed on the work organization.
 
 - `automate`'s review mode takes `--submit=none|request-changes`
   (2026-12-09). It is the one setting for how far a review run goes
