@@ -410,7 +410,12 @@ clients/claude/plugins/cloud/
   - *Shortcuts in place:* `setup.sh` carries its own list of plugins,
     separate from the config dirs' enabled lists. It also leaves the
     global instructions out, with an `.agent-tooling-ignore` it writes
-    before running `install` (decided 2026-12-09).
+    before running `install` (decided 2026-12-09). And it is tied to
+    the work account: its two variables are 1Password references into
+    the work vault, holding the `pr` review task's trigger address and
+    token, readable by every session in the environment. A network
+    secret can't hold the token; the platform refuses one for
+    `api.anthropic.com` (tried 2026-12-09).
 
   What `base` does today: its `setup.sh` installs the marketplace's
   plugins and then runs `clients/claude/scripts/install` from a clone,

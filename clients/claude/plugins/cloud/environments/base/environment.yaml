@@ -4,3 +4,11 @@ network:
   allowed_hosts:
     - "*"
   allow_default_hosts: true
+# Work account only, for now: these point at the work 1Password vault.
+# They are the address and token of the review task's API trigger, which
+# the discovery task uses to start one review run per PR. Every session
+# in this environment can read them. A network secret can't carry the
+# token (the platform refuses one for api.anthropic.com).
+variables:
+  PR_REVIEW_FIRE_URL: op://Employee/claude-task-api-token/url
+  PR_REVIEW_FIRE_TOKEN: op://Employee/claude-task-api-token/credential

@@ -27,7 +27,10 @@ cloud allows.
   unattended load everywhere.
 - **Network.** Full access, because plugin installs and `pr` reviews
   reach hosts outside the default allowlist.
-- **Variables.** None.
+- **Variables.** `PR_REVIEW_FIRE_URL` and `PR_REVIEW_FIRE_TOKEN`, the
+  address and token of the `pr` review task's API trigger. The discovery
+  task uses them to start one review run per PR. They come from the work
+  1Password vault.
 
 ## Things to remember
 
@@ -43,12 +46,31 @@ cloud allows.
   `/root/setup.log` on the VM.
 - To use the environment from the CLI, pick it once with `/remote-env`.
 
+## Work account only, for now
+
+The two variables point at the work vault, so this definition is applied
+to the work account and nowhere else. Apply it from under
+`~/Projects/Clearstory`, with `OP_ACCOUNT` set to the work 1Password
+account. Applied anywhere else, it would try to push the work token into
+that account's environment. The personal `base` environment exists but
+is no longer kept in step.
+
+Shortcuts, and what they should become:
+
+- *Every session in `base` can read the trigger token.* It only starts a
+  review of a named PR, so the exposure is small. It moves to an
+  environment of its own if `base` is ever shared, or if a token ever
+  grants more than that.
+- *The definition names one account's vault.* The better version is the
+  per-account layer in `DESIGN.md`, or a line here naming the account
+  that `cloud-env` checks before applying.
+
 ## Changing it
 
 Edit the files here, then, in a session with the `cloud` plugin (or
 with `clients/claude/plugins/cloud/bin/cloud-env` from a terminal):
 
 ```bash
-cloud-env diff base
-cloud-env apply base
+OP_ACCOUNT=team-extracker.1password.com cloud-env diff base
+OP_ACCOUNT=team-extracker.1password.com cloud-env apply base
 ```
