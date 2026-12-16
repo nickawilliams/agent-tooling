@@ -432,8 +432,11 @@ Re-request a reviewer when all of these hold:
 
 - They're a human: not a bot, not you, not the PR author. Bots re-review
   on push by themselves.
-- Their latest review is `CHANGES_REQUESTED` or `COMMENTED`, not
-  `APPROVED`, and they aren't already in `reviewRequests`.
+- Their latest review is `CHANGES_REQUESTED`, `COMMENTED` or
+  `DISMISSED`, not `APPROVED`, and they aren't already in
+  `reviewRequests`. A `DISMISSED` review is usually an approval GitHub
+  dropped on a push or a base-branch change; the approval is gone, so the
+  reviewer has to look again even though they had no complaints.
 - Every inline thread they started is now resolved; a deferred thread
   counts as unresolved. A review whose summary asks for changes with no
   inline thread counts as handled only once a PR comment answers it.
