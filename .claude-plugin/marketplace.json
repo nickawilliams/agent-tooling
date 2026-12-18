@@ -23,7 +23,7 @@
     {
       "name": "pr",
       "source": "./clients/claude/plugins/pr",
-      "description": "Review pull requests, sweep for PRs awaiting review, and address review feedback"
+      "description": "Review pull requests, sweep for PRs awaiting review, sync review reactions on Slack posts, and address review feedback"
     },
     {
       "name": "relay",

@@ -40,20 +40,21 @@ other items are extracted into it only once a second client uses them
 | `auto-title` | `/auto-title`, `/auto-title:slug` |
 | `cloud` | `/cloud:env` |
 | `open-threads` | `/ot` (a mod: no skills) |
-| `pr` | `/pr:review`, `/pr:address`, `/pr:sweep`, `/pr:automate` |
+| `pr` | `/pr:review`, `/pr:address`, `/pr:sweep`, `/pr:sync`, `/pr:automate` |
 | `relay` | `/dispatch`, `/pickup` |
 | `work` | `/standup`, `/15five`, `/state-the-nature`, `/ready-room`, `/make-it-so` |
 
-`/pr:review` and `/pr:sweep` take their Slack channel from `--channel`,
-else the foreman project the working directory is in (its
+`/pr:review`, `/pr:sweep`, and `/pr:sync` take their Slack channel from
+`--channel`, else the foreman project the working directory is in (its
 `notification.channels.review`, the channel `foreman review` announces
 PRs in), else the plugin's `slack_channel` setting (in `/config`).
-`/pr:review` marks the post linking the PR with `:eyes:` when it starts
-and with `:pr-approved:`, `:pr-changes-requested:`, or `:pr-commented:`
-once a review is submitted, flipping the outcome as later rounds change
-it.
-`/pr:sweep` finds unreviewed PRs there and catches up posts whose reviews
-were submitted elsewhere. Leave the setting empty to skip Slack.
+`/pr:sync` keeps the posts there in line with GitHub: `:eyes:` once you
+have reviewed or started reviewing a PR a post links, and
+`:pr-approved:`, `:pr-changes-requested:`, or `:pr-commented:` once every
+PR it links has your verdict. Give it a post, a PR, or just the channel.
+`/pr:review` runs it when a review starts and when one is submitted, and
+`/pr:sweep` finds unreviewed PRs in the channel and then syncs the whole
+channel. Leave the setting empty to skip Slack.
 
 `work` asks for its settings at install (work email, Slack user ID, Jira
 site, standup channel and calendar events, repo globs, a session

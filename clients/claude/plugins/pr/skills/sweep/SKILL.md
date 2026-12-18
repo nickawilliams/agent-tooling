@@ -19,7 +19,7 @@ failure worth engineering around.
 | ------------ | --------------- | --------------------------------------------------------------------------------------------- |
 | `slack` or `github` | both     | Positional. Sweep only that source.                                                           |
 | `--channel`  | foreman, else plugin setting | Slack channel to sweep, with or without the leading `#`. Overrides the sources below and is passed to `pr:review`. |
-| `--days`     | 7               | How far back to look for _new_ Slack posts. Bounds Slack discovery only. GitHub requests and resolution in stage 6 ignore it. |
+| `--days`     | 7               | How far back to look for _new_ Slack posts. Bounds Slack discovery only. GitHub requests and the reaction sync in stage 4 ignore it. |
 | `--limit`    | 5               | Most PRs to review in one run. Held-back PRs are named in the digest.                         |
 | `--publish`  | `pending`       | Passed to `pr:review`. `none` makes the run a dry run. `--comments` is its old name and still works, with `post` read as `pending`. |
 | `--level`    | `major`         | Passed to `pr:review`.                                                                        |
@@ -27,22 +27,17 @@ failure worth engineering around.
 
 ### The Slack channel
 
-The channel is the first of these that yields a value, with or without the
-leading `#`: `--channel`; then the foreman project the working directory
-is in, when `foreman` is on `PATH`, read with
-`foreman config get notification.channels.review` (prints the value and
-exits 0, else exits 1); then `${user_config.slack_channel}`, the `pr`
-plugin's `slack_channel` setting. This is the order `pr:review` uses, for
-the same reason: foreman's value is per project and names the channel
-`foreman review` announces PRs in.
+The channel is resolved as `pr:sync`'s **The channel** describes:
+`--channel`, then the foreman project's `notification.channels.review`,
+then the `pr` plugin's `slack_channel` setting. When this file was read by
+path rather than loaded as a plugin skill, `pr:sync` isn't loaded either:
+read `sync/SKILL.md` beside this file's directory and follow it, here and
+wherever this skill runs `pr:sync`.
 
-If none yields a value, or the setting still reads as a literal
-`${user_config…}` placeholder (as it does when this file is read directly
-rather than loaded as a plugin skill), there is no channel. Skip the Slack
-source, keep going with GitHub, and say in the digest that Slack was
-skipped, naming `--channel`, the foreman key, and the plugin's
-`slack_channel` setting. When only `slack` was requested and there is no
-channel, stop and say so.
+If none yields a value, there is no channel. Skip the Slack source, keep
+going with GitHub, and say in the digest that Slack was skipped, naming
+`--channel`, the foreman key, and the plugin's `slack_channel` setting.
+When only `slack` was requested and there is no channel, stop and say so.
 
 ## 1. Find candidates
 
@@ -73,8 +68,8 @@ in:#<channel> has:link hasmy::eyes: -hasmy::pr-approved:
 ```
 
 From those, take only the linked PRs that have **no review of yours at
-all**, pending or submitted. A PR with any review of yours was handled and
-is left to stage 4. Stage 2's checks still apply to the ones taken.
+all**, pending or submitted. A PR with any review of yours was handled, and
+stage 4 brings its post's reactions up to date. Stage 2's checks still apply to the ones taken.
 
 A message you react to with `:eyes:` by hand is therefore no longer muted:
 its PRs are reviewed like any other until each has a review of yours.
@@ -174,9 +169,9 @@ stays readable past four PRs. The free-text option covers naming a subset,
 and an answer like "just 2141 and 2150" is honored as given.
 
 Nothing has been marked at this point, and that is deliberate. The Slack
-connector cannot remove a reaction, so applying `:eyes:` before the answer
-would permanently mark a batch the user declined. Confirm first, react
-second.
+connector cannot remove a reaction, so marking a post with `:eyes:` before
+the answer would permanently mark a batch the user declined. Confirm
+first, sync second.
 
 With `--yes`, skip the prompt and proceed as `Review all`. Without it and
 with no one at the prompt, skip the run and say so: an unattended sweep
@@ -196,19 +191,17 @@ passed and `--publish` is not `none`, ask the `--level` question in the
 same call, again mirroring `pr:review`. Pass the resolved values explicitly
 to every dispatch below.
 
-React `:eyes:` to every post in the channel that links the PR first, then
-dispatch. Reacting first is deliberate: it signals in the channel that the
-PR is being looked at while the work is still running. This holds however
-the PR was found. One found in Slack already has its messages from stage
-1. For one only GitHub found, look the post up as `pr:review`'s **Finding
-the post** describes, since stage 1's search skips posts older than its
-window. No post is normal, and then there is no reaction.
+Run `pr:sync` on the PR with `--reviewing` and `--channel=<channel>`
+first, then dispatch. It marks every post in the channel that links the
+PR with `:eyes:`, however the PR was found, and finds the posts itself,
+including ones older than stage 1's window. Marking first is deliberate:
+it signals in the channel that the PR is being looked at while the work is
+still running. No post is normal, and then there is no reaction.
 
-`pr:review` marks the post itself, with `:eyes:` when it starts and with
-the outcome when it submits, so pass it the channel this sweep used as
-`--channel=<channel>`. It finds the `:eyes:` already there and adds
-nothing, which is the idempotence its **The Slack post** section promises.
-Leave `--channel` off when Slack was skipped.
+`pr:review` runs `pr:sync` itself, with `--reviewing` when it starts and
+again when it submits, so pass it the channel this sweep used as
+`--channel=<channel>`. Its first run finds the `:eyes:` already there and
+adds nothing. Leave `--channel` off when Slack was skipped.
 
 **When exactly one PR survived filtering**, invoke `pr:review` directly in
 this session rather than via subagent, with the resolved flags,
@@ -247,52 +240,23 @@ If a review fails, say so in the output and leave its Slack message
 alone. `:eyes:` says the message was seen and acted on, which stays true,
 and the failure is the invoker's to deal with, not the channel's.
 
-## 4. Mark resolved reviews
+## 4. Sync reactions
 
 Runs whenever the Slack source is active, including when stage 1 found
 nothing new and under `--publish=none`. It writes no reviews, only
-reactions, so a dry run still catches up the marks. Skip it when there is
+reactions, so a dry run still catches the channel up. Skip it when there is
 no channel or only `github` was requested.
 
-It is not bounded by `--days`. A PR reviewed a month ago can be approved
-today, and a window that hides it would mean the message never resolves.
-Search the channel's whole history for the unresolved set:
+Run `pr:sync --channel=<channel>`. It reads every post from the last 30
+days and every post of any age still waiting on an outcome, works out from
+GitHub what each should carry, and adds what is missing. That covers the
+posts the rest of this skill doesn't touch: a PR reviewed by hand on
+GitHub, a PR skipped in stage 2 because you had already reviewed it or it
+had merged, a `pr:automate` review session that had no channel, and a run
+where Slack failed. It isn't bounded by `--days`, since a PR reviewed a
+month ago can be approved today.
 
-```
-in:#<channel> hasmy::eyes: -hasmy::pr-approved:
-  -hasmy::pr-changes-requested: -hasmy::pr-commented:
-```
-
-For each, check every PR the message links. Once all of them carry a
-submitted review of yours, react with the most blocking outcome across
-them:
-
-| Your latest review  | Reaction                 |
-| ------------------- | ------------------------ |
-| `CHANGES_REQUESTED` | `:pr-changes-requested:` |
-| `COMMENTED`         | `:pr-commented:`         |
-| `APPROVED`          | `:pr-approved:`          |
-
-Precedence runs down that table. A commented review counts as resolved: it
-is a deliberate way to leave feedback without gating the merge, not an
-unfinished approval.
-
-`pr:review` applies the same reaction itself when it submits a review, and
-flips it when a watched PR's outcome changes, so a post it handled is
-already out of this query. This stage is the catch-up for the rest: a
-review submitted by hand on GitHub, a `pr:automate` review session that had
-no channel to mark, or a run where Slack failed. The table here and the one
-in `pr:review`'s **The Slack post** must agree, since each searches for the
-other's reactions.
-
-Scanning unbounded is cheap because the result set is self-limiting: it is
-your unresolved queue, and every message that resolves leaves it
-permanently. If it ever returns a large backlog, that is information rather
-than a cost to optimize away.
-
-Leave the message at `:eyes:` while any linked PR is still `PENDING` or has
-no review at all. A message that flips outcomes as its PRs land one at a
-time is worse than one that waits.
+Fold its digest into this skill's report.
 
 ## 5. Report
 
@@ -318,7 +282,8 @@ you, already reviewed (Slack only), closed, merged, unreadable.
 
 **Failed**: with the error.
 
-**Newly marked resolved**: with the outcome applied.
+**Reactions**: `pr:sync`'s digest: posts changed, stale reactions left
+for you to remove, and posts it couldn't settle.
 
 **Sources**: if Slack was skipped for want of a channel, say so, naming
 `--channel`, foreman's `notification.channels.review`, and the

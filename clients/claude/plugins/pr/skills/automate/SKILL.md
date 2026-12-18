@@ -146,11 +146,7 @@ is ignored in this mode.
      Drop the PR from the selection even if step 2 selected it, so a PR
      that keeps requesting your review isn't reviewed again every run.
      A pending review at head that is waiting on you stays waiting.
-     When `--channel` was given, still react `:eyes:` to any post stage
-     1 returned that links the PR. That head was acted on, and without
-     the mark the post never enters step 5's unresolved set, so it would
-     carry no reaction even after you submit. This happens when someone
-     posts a PR whose head this tooling already reviewed.
+     Step 5 marks its post.
    - Otherwise the PR has moved. Skip it if it is a draft or your own
      (`reviewed-by:` returns PRs you commented on, yours included). Hold
      it back as settling if its head commit is less than ten minutes old
@@ -174,20 +170,20 @@ is ignored in this mode.
    The response carries `claude_code_session_url`; keep it for the report.
    Send nothing but the PR's URL as `text`. Never echo or log the token.
 
-   Apart from step 3's drop at head, only after a fire succeeds, and
-   when `--channel` was given, react `:eyes:` to every post in the
-   channel that links the PR, however the PR was found. A PR found in Slack already has its messages from stage
-   1. For one only GitHub found, look the post up as `pr:review`'s
-   **Finding the post** describes: stage 1's search skips posts older
-   than its window or already marked, so a PR can have a post that the
-   search didn't return. No post is normal and not an error. A failed
-   fire leaves the post unmarked so the next run tries again. On HTTP 429 (the hourly fire cap), stop firing and
-   list the rest as held back.
-5. **Mark resolved reviews.** Follow `pr:sweep` stage 4 when Slack is in
-   use.
+   Only after a fire succeeds, and when `--channel` was given, run
+   `pr:sync` on the PR with `--reviewing` and `--channel`. It marks every
+   post in the channel that links the PR with `:eyes:`, however the PR was
+   found, and finds the posts itself. A failed fire leaves the post
+   unmarked so the next run tries again. On HTTP 429 (the hourly fire
+   cap), stop firing and list the rest as held back.
+5. **Sync reactions.** When `--channel` was given, run
+   `pr:sync --channel=<channel>`, as `pr:sweep` stage 4 does. Every post
+   then carries what GitHub says, including posts for PRs this run
+   skipped, so a PR reviewed by hand or before it was posted still gets
+   its marks.
 6. **Report**: one line per PR started, with a link to its review session
    and `moved` where step 3 selected it, plus `pr:sweep` stage 5's
-   skipped, held back, failed, and resolved groups.
+   skipped, held back, failed, and reactions groups.
 
 A PR whose review run started but hasn't staged its review yet has no
 pending review, so a discovery run in that window could start a second run

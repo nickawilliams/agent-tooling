@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+
+#?/name     reactions — The Slack reactions a PR post should carry
+#?/version  1.0.0
+#?/synopsis reactions [--reviewing] [--login=<login>] <pr...>
+#?/description
+ # Computes, from GitHub alone, the reactions of yours that a Slack post
+ # linking the given PRs should carry, and prints them as one line of
+ # JSON. It reads; it never writes to GitHub or Slack. The `pr:sync`
+ # skill diffs the result against the post's actual reactions and adds
+ # what is missing, so every caller marks a post the same way.
+ #
+ # A PR is `<owner>/<repo>#<n>` or a GitHub PR URL. Pass every PR the
+ # post links, since one post carries one set of reactions for all of
+ # them.
+ #
+ # The rules:
+ #
+ # - `eyes` when `--reviewing` was passed, or when you have any review,
+ #   in any state, on a linked PR that isn't yours.
+ # - Your verdict on a PR is your latest `APPROVED` or
+ #   `CHANGES_REQUESTED` review, as GitHub's reviewer list shows it. A
+ #   `COMMENTED` review counts only when no such verdict stands, since
+ #   replying in a thread also creates one. A dismissed verdict counts as
+ #   none, unless you commented after the dismissal.
+ # - Your own PRs are left out. So are merged and closed PRs you have no
+ #   verdict on: nobody is waiting on them.
+ # - `outcome` is set once every PR left in has a verdict: the most
+ #   blocking of them, `pr-changes-requested` over `pr-commented` over
+ #   `pr-approved`. It is null while any is waiting, and when none is
+ #   left in.
+ # - A PR that can't be read makes the result unsettled: `settled` is
+ #   false and `outcome` is null, meaning leave the outcome alone rather
+ #   than act on a guess. `eyes` still holds.
+ #
+ # Every lookup is REST, since a cloud session's GitHub proxy rejects
+ # GraphQL, and in a cloud session each repository has to be attached
+ # before this runs. Like the other scripts shipped in plugin skills, it
+ # does not use module-sh and stays bash 3.2 compatible: a cloud routine
+ # has nothing installed on $PATH beyond `gh`.
+ #
+ # @flag    --reviewing        A review of these PRs is starting now
+ # @option  --login=<login>    Your GitHub login; looked up when omitted
+ # @operand <pr...>            PRs the post links
+ #
+ # @stdout  {"eyes":bool,"outcome":"pr-…"|null,"settled":bool,
+ #          "prs":[{"pr","state","own","verdict","included"}]}
+ # @stderr  Usage and lookup errors
+ #
+ # @exit    0                  Printed the result
+ # @exit    1                  Could not determine your login
+ # @exit    2                  Usage error
+ ##
+
+set -uo pipefail
+
+#@/private
+ # Print an error to STDERR.
+ #
+ # @operand <message...>   Error text
+ # @stderr                 The message
+ ##
+reactions::_err() {
+  echo "reactions: $*" >&2
+}
+
+#@/private
+ # Normalize a PR reference to `<owner>/<repo>#<n>`.
+ #
+ # @operand <ref>          A PR URL or `<owner>/<repo>#<n>`
+ # @stdout                 The normalized reference
+ # @exit    1              Not a PR reference
+ ##
+reactions::_parse() {
+  local ref="$1"
+  local re_url='^https?://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)([/?#].*)?$'
+  local re_short='^([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)#([0-9]+)$'
+  if [[ "${ref}" =~ ${re_url} || "${ref}" =~ ${re_short} ]]; then
+    echo "${BASH_REMATCH[1]}/${BASH_REMATCH[2]}#${BASH_REMATCH[3]}"
+    return 0
+  fi
+  return 1
+}
+
+#@/private
+ # Rank an outcome by how blocking it is.
+ #
+ # @operand <verdict>      APPROVED, COMMENTED, or CHANGES_REQUESTED
+ # @stdout                 1 to 3, higher is more blocking
+ ##
+reactions::_rank() {
+  case "$1" in
+    CHANGES_REQUESTED) echo 3 ;;
+    COMMENTED) echo 2 ;;
+    APPROVED) echo 1 ;;
+    *) echo 0 ;;
+  esac
+}
+
+#@/private
+ # Map a verdict to its reaction name.
+ #
+ # @operand <verdict>      APPROVED, COMMENTED, or CHANGES_REQUESTED
+ # @stdout                 The reaction name, without colons
+ ##
+reactions::_emoji() {
+  case "$1" in
+    CHANGES_REQUESTED) echo "pr-changes-requested" ;;
+    COMMENTED) echo "pr-commented" ;;
+    APPROVED) echo "pr-approved" ;;
+  esac
+}
+
+#@/private
+ # Reduce your review states on one PR, oldest first, to a verdict.
+ #
+ # @stdin                  One review state per line, oldest first
+ # @stdout                 APPROVED, CHANGES_REQUESTED, COMMENTED, or
+ #                         nothing when there is no verdict
+ ##
+reactions::_verdict() {
+  local state verdict="" commented=0
+  while IFS= read -r state; do
+    case "${state}" in
+      APPROVED | CHANGES_REQUESTED | DISMISSED)
+        verdict="${state}"
+        commented=0
+        ;;
+      COMMENTED) commented=1 ;;
+    esac
+  done
+  case "${verdict}" in
+    APPROVED | CHANGES_REQUESTED) echo "${verdict}" ;;
+    *) (( commented )) && echo "COMMENTED" ;;
+  esac
+  return 0
+}
+
+#@/command
+ # Print the reactions a post linking the given PRs should carry.
+ ##
+reactions() {
+  local reviewing=0 login="" arg ref
+  local -a prs=()
+
+  for arg in "$@"; do
+    case "${arg}" in
+      --reviewing) reviewing=1 ;;
+      --login=*) login="${arg#--login=}" ;;
+      -*)
+        reactions::_err "unknown option: ${arg}"
+        return 2
+        ;;
+      *)
+        if ! ref="$(reactions::_parse "${arg}")"; then
+          reactions::_err "not a PR reference: ${arg}"
+          return 2
+        fi
+        case " ${prs[*]:-} " in
+          *" ${ref} "*) ;;
+          *) prs+=("${ref}") ;;
+        esac
+        ;;
+    esac
+  done
+
+  if (( ${#prs[@]} == 0 )); then
+    reactions::_err "usage: reactions [--reviewing] [--login=<login>] <pr...>"
+    return 2
+  fi
+
+  if [[ -z "${login}" ]]; then
+    if ! login="$(gh api user --jq .login)" || [[ -z "${login}" ]]; then
+      reactions::_err "could not determine your GitHub login"
+      return 1
+    fi
+  fi
+
+  local eyes="${reviewing}" settled=1 included=0 waiting=0 top=0 top_verdict=""
+  local pr repo number info state merged author states verdict own inc
+  local entries="" entry
+
+  for pr in "${prs[@]}"; do
+    repo="${pr%#*}"
+    number="${pr##*#}"
+    own=false
+    inc=false
+    verdict=""
+
+    if ! info="$(gh api "repos/${repo}/pulls/${number}" \
+        --jq '[.state, (.merged | tostring), .user.login] | @tsv' 2>/dev/null)" \
+        || ! states="$(gh api --paginate \
+          "repos/${repo}/pulls/${number}/reviews?per_page=100" \
+          --jq ".[] | select(.user.login == \"${login}\") | .state" \
+          2>/dev/null)"; then
+      settled=0
+      entries+="${entries:+,}{\"pr\":\"${pr}\",\"state\":\"unreadable\",\"own\":false,\"verdict\":null,\"included\":false}"
+      continue
+    fi
+
+    IFS=$'\t' read -r state merged author <<< "${info}"
+    if [[ "${merged}" == "true" ]]; then
+      state="merged"
+    fi
+
+    if [[ "${author}" == "${login}" ]]; then
+      own=true
+    else
+      [[ -n "${states}" ]] && eyes=1
+      verdict="$(reactions::_verdict <<< "${states}")"
+      if [[ "${state}" == "open" || -n "${verdict}" ]]; then
+        inc=true
+        (( included++ ))
+        if [[ -z "${verdict}" ]]; then
+          (( waiting++ ))
+        elif (( $(reactions::_rank "${verdict}") > top )); then
+          top="$(reactions::_rank "${verdict}")"
+          top_verdict="${verdict}"
+        fi
+      fi
+    fi
+
+    entry="{\"pr\":\"${pr}\",\"state\":\"${state}\",\"own\":${own}"
+    if [[ -n "${verdict}" ]]; then
+      entry+=",\"verdict\":\"${verdict}\""
+    else
+      entry+=",\"verdict\":null"
+    fi
+    entry+=",\"included\":${inc}}"
+    entries+="${entries:+,}${entry}"
+  done
+
+  local outcome="null"
+  if (( settled && included > 0 && waiting == 0 )); then
+    outcome="\"$(reactions::_emoji "${top_verdict}")\""
+  fi
+
+  local eyes_json=false settled_json=false
+  (( eyes )) && eyes_json=true
+  (( settled )) && settled_json=true
+
+  printf '{"eyes":%s,"outcome":%s,"settled":%s,"prs":[%s]}\n' \
+    "${eyes_json}" "${outcome}" "${settled_json}" "${entries}"
+}
+
+reactions "$@"
