@@ -108,7 +108,7 @@ messages that carried it.
 For each PR, two cheap checks before spending a subagent:
 
 ```bash
-gh pr view <owner>/<repo>#<n> --json state,isDraft,headRefOid
+gh pr view <owner>/<repo>#<n> --json state,isDraft,headRefOid,author
 gh api repos/<owner>/<repo>/pulls/<n>/reviews \
   --jq '[.[] | select(.user.login == "'"$(gh api user --jq .login)"'")
         | {id, state, record_only: ((.body // "")
@@ -119,6 +119,10 @@ Skip, recording the reason, when:
 
 - the PR is closed, merged, or unreadable;
 - it is a draft;
+- it is your own: `author.login` equals `gh api user --jq .login`. Your own
+  PR is never awaiting your review, however it got here (foreman posts your
+  PRs to the channel too, and a team request covers its author). Run
+  `pr:review` on it directly if you want a pass over your own work;
 - you have a `PENDING` review on it. A previous sweep staged it and it is
   waiting for you to submit. A **holder** is not one: a pending review
   marked `record_only` above that also has no comments
@@ -307,8 +311,8 @@ Review column: the review link from `pr:review` (see **The review link**
 under its **Submit** section) when a review was created or appended to,
 `—` when nothing was posted.
 
-**Skipped**: with the reason: draft, pending review awaiting you, already
-reviewed (Slack only), closed, merged, unreadable.
+**Skipped**: with the reason: draft, your own PR, pending review awaiting
+you, already reviewed (Slack only), closed, merged, unreadable.
 
 **Held back** by `--limit`.
 

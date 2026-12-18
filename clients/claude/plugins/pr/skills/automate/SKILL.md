@@ -146,8 +146,9 @@ is ignored in this mode.
      Drop the PR from the selection even if step 2 selected it, so a PR
      that keeps requesting your review isn't reviewed again every run.
      A pending review at head that is waiting on you stays waiting.
-   - Otherwise the PR has moved. Skip it if it is a draft. Hold it back
-     as settling if its head commit is less than ten minutes old
+   - Otherwise the PR has moved. Skip it if it is a draft or your own
+     (`reviewed-by:` returns PRs you commented on, yours included). Hold
+     it back as settling if its head commit is less than ten minutes old
      (`gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.committer.date`):
      authors often push a fix in two or three commits. Else select it,
      marked `moved`, overriding step 2's skip for a pending review.
